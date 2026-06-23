@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>唐代历史地图 · CHGS Demo</title>
+  <link rel="stylesheet" href="node_modules/leaflet/dist/leaflet.css" />
+  <link rel="stylesheet" href="node_modules/@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css" />
+  <link rel="stylesheet" href="/src/styles.css" />
+</head>
+<body>
+  <div id="app">
+    <header id="topbar">
+      <div class="brand">唐代历史地图 <span class="brand-sub">CHGS Demo</span></div>
+      <div class="search-wrap">
+        <input id="search-input" type="text" placeholder="搜索古地名 / 今名，如 幽州、北京…" autocomplete="off" />
+        <ul id="search-results" class="search-results"></ul>
+      </div>
+    </header>
+
+    <main id="layout">
+      <aside id="sidebar">
+        <section>
+          <h3>当前年份</h3>
+          <div id="current-year" class="current-year">741</div>
+          <div id="current-era" class="current-era">开元二十九年 · 盛唐</div>
+        </section>
+        <section>
+          <h3>说明</h3>
+          <ul class="tips">
+            <li>拖动底部<b>时间轴</b>切换不同年份的疆域与地点</li>
+            <li>拖动地图中央<b>竖线</b>可古今对照分屏</li>
+            <li>右上角<b>编辑工具</b>可画点/面，完成后可导出</li>
+            <li>疆域面为演示用简化边界，精确边界需导入真实 CHGS 数据</li>
+          </ul>
+        </section>
+      </aside>
+
+      <div id="map"></div>
+    </main>
+
+    <footer id="timeline-bar">
+      <div class="tl-label">618 唐</div>
+      <div id="timeline"></div>
+      <div class="tl-label">907 唐</div>
+    </footer>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

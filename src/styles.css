@@ -1,0 +1,170 @@
+* { box-sizing: border-box; }
+
+html, body, #app {
+  margin: 0;
+  height: 100%;
+  font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: #1f2933;
+}
+
+#app {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+}
+
+/* 顶栏 */
+#topbar {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 0 20px;
+  height: 56px;
+  background: #7a1f1f;
+  color: #fff;
+}
+
+.brand { font-size: 18px; font-weight: 600; }
+.brand-sub { font-size: 12px; opacity: 0.7; margin-left: 6px; font-weight: 400; }
+
+.search-wrap { position: relative; flex: 0 0 320px; }
+#search-input {
+  width: 100%;
+  height: 34px;
+  border: none;
+  border-radius: 6px;
+  padding: 0 12px;
+  font-size: 14px;
+  outline: none;
+}
+.search-results {
+  position: absolute;
+  top: 38px;
+  left: 0;
+  right: 0;
+  background: #fff;
+  color: #1f2933;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+  overflow: hidden;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.search-results li {
+  padding: 8px 12px;
+  cursor: pointer;
+  font-size: 14px;
+  border-bottom: 1px solid #f0f0f0;
+}
+.search-results li:hover { background: #fff5f5; }
+.search-results .res-name { font-weight: 600; }
+.search-results .res-modern { color: #888; font-size: 12px; margin-left: 6px; }
+
+/* 布局 */
+#layout {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  min-height: 0;
+}
+
+#sidebar {
+  background: #faf6f0;
+  padding: 16px;
+  overflow-y: auto;
+  border-right: 1px solid #ece2d4;
+}
+#sidebar h3 {
+  font-size: 13px;
+  color: #7a1f1f;
+  margin: 16px 0 8px;
+}
+#sidebar h3:first-child { margin-top: 0; }
+
+.current-year { font-size: 36px; font-weight: 700; color: #1f2933; line-height: 1; }
+.current-era { font-size: 13px; color: #6b5840; margin-top: 6px; }
+
+.tips { margin: 0; padding-left: 16px; font-size: 12px; color: #555; line-height: 1.7; }
+.tips b { color: #7a1f1f; }
+
+/* 地图 */
+#map {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: #e8eef2;
+}
+
+/* 时间轴 */
+#timeline-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 20px;
+  background: #7a1f1f;
+  color: #fff;
+}
+.tl-label { font-size: 13px; opacity: 0.9; white-space: nowrap; }
+#timeline {
+  flex: 1;
+  height: 36px;
+  position: relative;
+  cursor: pointer;
+  background: linear-gradient(to right, #5a1414, #a04040, #5a1414);
+  border-radius: 18px;
+}
+#timeline .tl-node {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  margin-top: -6px;
+  background: #ffd27a;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  cursor: pointer;
+  box-shadow: 0 0 3px rgba(0,0,0,0.4);
+}
+#timeline .tl-node:hover { background: #fff; }
+#timeline #tl-handle {
+  position: absolute;
+  top: 50%;
+  margin-left: -9px;
+  margin-top: -18px;
+  width: 18px;
+  height: 36px;
+  background: #fff;
+  border: 2px solid #7a1f1f;
+  border-radius: 6px;
+  cursor: ew-resize;
+  box-shadow: 0 0 6px rgba(0,0,0,0.4);
+}
+
+/* Leaflet popup 里的属性表 */
+.prop-table { font-size: 13px; border-collapse: collapse; }
+.prop-table td { padding: 2px 8px 2px 0; }
+.prop-table td:first-child { color: #888; }
+.popup-title { font-weight: 700; font-size: 15px; margin-bottom: 4px; }
+
+/* 编辑器弹出的属性表单（用 Leaflet popup 实现） */
+.editor-form { font-size: 13px; }
+.editor-form label { display: block; margin: 6px 0 2px; color: #555; }
+.editor-form input {
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  font-size: 13px;
+}
+.editor-form button {
+  margin-top: 10px;
+  width: 100%;
+  padding: 6px;
+  background: #7a1f1f;
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}

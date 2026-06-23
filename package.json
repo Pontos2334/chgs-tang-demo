@@ -1,0 +1,19 @@
+{
+  "name": "chgs-tang-demo",
+  "version": "0.1.0",
+  "description": "唐代历史地图最小 demo —— 基于 CHGS 数据模型，Leaflet 实现",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@geoman-io/leaflet-geoman-free": "^2.18.3",
+    "leaflet": "^1.9.4",
+    "leaflet-side-by-side": "^2.2.0"
+  },
+  "devDependencies": {
+    "vite": "^5.4.0"
+  }
+}

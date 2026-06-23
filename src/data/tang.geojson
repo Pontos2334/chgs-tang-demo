@@ -1,0 +1,221 @@
+{
+  "type": "FeatureCollection",
+  "_note": "唐代示例数据。坐标为真实经纬度；疆域面为手工简化的演示边界，非精确历史版图。精确边界需用 scripts/chgs_to_geojson.py 从真实 CHGS 数据生成。",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "长安",
+        "modern_name": "西安",
+        "dynasty": "唐",
+        "type": "capital",
+        "start_year": 618,
+        "end_year": 904,
+        "note": "唐都。天祐元年(904)朱温挟昭宗迁都洛阳，长安宫殿拆毁。"
+      },
+      "geometry": { "type": "Point", "coordinates": [108.94, 34.34] }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "洛阳",
+        "modern_name": "洛阳",
+        "dynasty": "唐",
+        "type": "capital",
+        "start_year": 904,
+        "end_year": 907,
+        "note": "唐末迁都之地，三年后唐亡。"
+      },
+      "geometry": { "type": "Point", "coordinates": [112.45, 34.62] }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "幽州",
+        "modern_name": "北京",
+        "dynasty": "唐",
+        "type": "prefecture",
+        "start_year": 618,
+        "end_year": 907,
+        "note": "范阳节度使驻地。天宝十四载(755)安禄山于此起兵，唐由盛转衰。"
+      },
+      "geometry": { "type": "Point", "coordinates": [116.37, 39.91] }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "扬州",
+        "modern_name": "扬州",
+        "dynasty": "唐",
+        "type": "prefecture",
+        "start_year": 618,
+        "end_year": 907,
+        "note": "淮南道治所，东南都会，「扬一益二」。"
+      },
+      "geometry": { "type": "Point", "coordinates": [119.42, 32.40] }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "益州",
+        "modern_name": "成都",
+        "dynasty": "唐",
+        "type": "prefecture",
+        "start_year": 618,
+        "end_year": 907,
+        "note": "剑南道治所。安史之乱玄宗避蜀于此。"
+      },
+      "geometry": { "type": "Point", "coordinates": [104.07, 30.67] }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "并州",
+        "modern_name": "太原",
+        "dynasty": "唐",
+        "type": "prefecture",
+        "start_year": 618,
+        "end_year": 907,
+        "note": "北都，李唐龙兴之地。"
+      },
+      "geometry": { "type": "Point", "coordinates": [112.55, 37.87] }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "凉州",
+        "modern_name": "武威",
+        "dynasty": "唐",
+        "type": "prefecture",
+        "start_year": 618,
+        "end_year": 764,
+        "note": "河西节度使治所。广德二年(764)陷于吐蕃。"
+      },
+      "geometry": { "type": "Point", "coordinates": [102.64, 37.93] }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "广州",
+        "modern_name": "广州",
+        "dynasty": "唐",
+        "type": "prefecture",
+        "start_year": 618,
+        "end_year": 907,
+        "note": "岭南东道治所，海上丝路起点，外商云集。"
+      },
+      "geometry": { "type": "Point", "coordinates": [113.27, 23.13] }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "安西都护府",
+        "modern_name": "库车",
+        "dynasty": "唐",
+        "type": "prefecture",
+        "start_year": 658,
+        "end_year": 790,
+        "note": "贞观十四年(640)平高昌始置；显庆三年(658)移治龟兹。统辖西域，约贞元六年(790)后陷于吐蕃。"
+      },
+      "geometry": { "type": "Point", "coordinates": [82.96, 41.73] }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "北庭都护府",
+        "modern_name": "吉木萨尔",
+        "dynasty": "唐",
+        "type": "prefecture",
+        "start_year": 702,
+        "end_year": 790,
+        "note": "长安二年(702)置，统天山以北。约790年陷于吐蕃。"
+      },
+      "geometry": { "type": "Point", "coordinates": [89.18, 44.00] }
+    },
+
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "关内道",
+        "modern_name": "关中及周边",
+        "dynasty": "唐",
+        "type": "region",
+        "start_year": 627,
+        "end_year": 907,
+        "note": "贞观元年分十道之一，以长安为核心的京畿所在。"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [106.0, 34.0], [108.5, 33.5], [111.0, 34.0], [112.5, 35.5],
+          [112.5, 38.5], [110.0, 39.5], [107.5, 39.0], [106.0, 37.5],
+          [105.5, 35.5], [106.0, 34.0]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "河南道",
+        "modern_name": "河南、山东",
+        "dynasty": "唐",
+        "type": "region",
+        "start_year": 627,
+        "end_year": 907,
+        "note": "贞观十道之一，黄河下游以东至海。"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [112.5, 34.0], [116.0, 33.5], [119.0, 33.5], [122.0, 35.5],
+          [122.0, 38.0], [119.0, 38.5], [116.0, 38.5], [113.0, 36.5],
+          [112.5, 35.0], [112.5, 34.0]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "唐极盛疆域（示意）",
+        "modern_name": "总章至天宝间版图",
+        "dynasty": "唐",
+        "type": "region",
+        "start_year": 669,
+        "end_year": 755,
+        "note": "总章二年至天宝十四载前的疆域概貌：东至辽东，西达葱岭，南抵交趾，北至大漠。极简示意，非精确边界。"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [103.0, 34.3], [108.0, 33.5], [112.0, 34.0], [114.0, 35.5],
+          [116.0, 40.0], [121.0, 41.0], [124.0, 39.5], [122.5, 36.5],
+          [121.5, 33.0], [118.5, 28.5], [114.0, 25.0], [110.0, 21.5],
+          [105.0, 23.0], [100.0, 24.0], [98.0, 28.0], [90.0, 28.0],
+          [82.0, 35.0], [75.0, 40.0], [80.0, 44.0], [90.0, 45.5],
+          [105.0, 43.0], [108.0, 41.5], [103.0, 41.0], [100.0, 38.5],
+          [97.0, 39.0], [95.0, 37.0], [97.0, 34.0], [100.0, 33.5],
+          [103.0, 34.3]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "河朔三镇（示意）",
+        "modern_name": "河北",
+        "dynasty": "唐",
+        "type": "region",
+        "start_year": 763,
+        "end_year": 907,
+        "note": "安史之乱平定后，河北设成德、魏博、卢龙三镇，名为藩臣实自擅，赋税不入。"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [113.5, 36.5], [116.0, 36.5], [119.0, 38.0], [119.0, 41.0],
+          [116.5, 42.0], [114.0, 40.5], [113.0, 38.5], [113.5, 36.5]
+        ]]
+      }
+    }
+  ]
+}
