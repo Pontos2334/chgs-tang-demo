@@ -1,6 +1,9 @@
 # 依赖
 node_modules/
 
+# Python 转换脚本虚拟环境
+.venv/
+
 # 构建产物
 dist/
 
@@ -8,6 +11,10 @@ dist/
 .vite/
 *.log
 npm-debug.log*
+
+# Python 字节码缓存
+__pycache__/
+*.pyc
 
 # 编辑器/系统
 .DS_Store

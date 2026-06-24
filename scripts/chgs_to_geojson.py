@@ -23,12 +23,12 @@ CHGS（中国历史地理信息系统）由 复旦大学历史地理研究中心
 用法
 ----
     python scripts/chgs_to_geojson.py path/to/your.shp
-    # 输出: src/data/tang.geojson （唐代切片）
+    # 输出: src/data/tang.geojson （全朝代切片）
 
 说明
 ----
 CHGS 各版本字段名略有差异，下方 FIELD_MAP 给出常见映射，请按你的数据实际列名调整。
-本脚本只做最小可行转换：筛选唐代、重命名列、写出 GeoJSON，不做边界简化。
+本脚本只做最小可行转换：按全朝代年份区间筛选、重命名列、写出 GeoJSON，不做边界简化。
 （如数据量大，建议用 mapshaper 或 geopandas .simplify() 预先简化。）
 """
 
@@ -51,8 +51,8 @@ FIELD_MAP = {
     "NOTE":    "note",
 }
 
-TANG_START = 618
-TANG_END = 907
+MIN_YEAR = -763   # 全朝代起点
+MAX_YEAR = 1911   # 全朝代终点
 OUT_PATH = Path(__file__).resolve().parent.parent / "src" / "data" / "tang.geojson"
 
 
@@ -64,13 +64,13 @@ def main():
     gdf = gpd.read_file(src)
     print(f"读取 {len(gdf)} 条记录，列: {list(gdf.columns)}")
 
-    # 仅保留与唐代时间区间相交的记录
+    # 仅保留与全朝代时间区间相交的记录
     beg = gdf.get("BEG_YR")
     end = gdf.get("END_YR")
     if beg is not None and end is not None:
-        mask = (beg <= TANG_END) & (end >= TANG_START)
+        mask = (beg <= MAX_YEAR) & (end >= MIN_YEAR)
         gdf = gdf[mask].copy()
-        print(f"按唐代年份过滤后剩余 {len(gdf)} 条")
+        print(f"按年份区间({MIN_YEAR}~{MAX_YEAR})过滤后剩余 {len(gdf)} 条")
 
     # 重命名列（缺失的列跳过）
     rename = {k: v for k, v in FIELD_MAP.items() if k in gdf.columns}
@@ -78,8 +78,8 @@ def main():
 
     # 保证 schema 字段存在
     for col, default in {
-        "name": "", "modern_name": "", "dynasty": "唐",
-        "start_year": TANG_START, "end_year": TANG_END,
+        "name": "", "modern_name": "", "dynasty": "",
+        "start_year": MIN_YEAR, "end_year": MAX_YEAR,
         "type": "prefecture", "note": "",
     }.items():
         if col not in gdf.columns:

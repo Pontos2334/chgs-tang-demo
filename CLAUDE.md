@@ -1,0 +1,89 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## 项目概述
+
+基于 Leaflet 的中国历史地图 demo（全朝代，公元前 763 ~ 1911；无框架，Vite + 原生 JavaScript）。遵循 CHGS（中国历史地理信息系统）数据模型：每个地点/政区带 `name` / `modern_name` / `dynasty` / `start_year` / `end_year` / `type` 属性，核心交互是按年份过滤历史政区**点与面**。
+
+三层视觉，对应三类数据：
+- **政区点**（`src/data/tang.geojson`，真实 CHGIS V6 县级点，约 10522 个，静态 import）—— 可交互、可搜索、参与时间过滤。
+- **疆域/政区面**（`public/regions/<era>.geojson`，按朝代懒加载 fetch，**不打包**）—— 真实 CHGIS V4 行政区划面（府州郡/省级/政权），叠在底图上同样按年份过滤。由 `scripts/chgs_polygon_to_geojson.py` 从 MapInfo `.TAB` 生成，共 14 个朝代文件、约 2516 个面。**覆盖偏中原东南、缺边疆**（V4 数据本身局限）。
+- **历史栅格底图**（`public/tiles/<era>/`，谭其骧《中国历史地图集》瓦片，按朝代 swap）—— 是图片，覆盖全朝代但不可交互。`src/basemap.js` 的 `BASEMAP_FOR_DYNASTY` 默认全 `null`，待填入真实瓦片 URL。
+
+## 常用命令
+
+```bash
+npm install      # 安装依赖
+npm run dev      # 开发服务器，http://127.0.0.1:5173
+npm run build    # 生产构建到 dist/
+npm run preview  # 预览构建产物
+```
+
+无测试、无 lint 配置。
+
+仓库当前 `src/data/tang.geojson` 已是**真实 CHGIS V6 县级点数据**(约 10522 个全朝代县级点)，由 `scripts/v6_cnty_pts_to_geojson.py` 从 `v6_time_cnty_pts_gbk` 生成。重新生成(需 geopandas，Arch 等受管环境用 venv)：
+
+```bash
+python scripts/v6_cnty_pts_to_geojson.py path/to/v6_time_cnty_pts_gbk.shp           # 默认全量 -763~1911
+python scripts/v6_cnty_pts_to_geojson.py path/to/v6_time_cnty_pts_gbk.shp --start 618 --end 907  # 仅唐代切片
+# 覆盖输出到 src/data/tang.geojson
+```
+
+另有一个通用脚本 `scripts/chgs_to_geojson.py`，处理其它 CHGS 数据集(假设 NAME_PY/DYNASTY 列且 geometry 已是经纬度)；若列名不符编辑其顶部 `FIELD_MAP`。**V6 县级点数据请勿用通用脚本**——它投影是西安80高斯带且列名语义不同(见 `v6_cnty_pts_to_geojson.py` 顶部说明)。
+
+`scripts/chgs_polygon_to_geojson.py` 处理 CHGS / 复旦 CASEarth **面数据**：支持 **MapInfo `.TAB` 与 shapefile**，可一次**合并多个级别表**（府/省/政权），按 `dynasty` 分文件输出到 `public/regions/<era>.geojson`。某朝代无数据则不输出文件，前端 fetch 404 静默降级属正常。
+
+注意事项：
+- **MapInfo `.TAB` 勿传 `encoding`**：`.TAB` 自带 `WindowsSimpChinese` charset 声明，pyogrio 自动识别；手动传 `encoding='gbk'` 反而报 `gbk codec` 错。脚本按扩展名分流（`.shp` 才传 gbk）。
+- **CRS=Pulkovo_1942 地理坐标**（用户 V4 数据即此）：已是经纬度，仅 `set_crs(4326)` 声明，不做基准转换（偏差几百米，小比例尺忽略）；投影坐标才 `to_crs`。
+- `END_YR > 1911` 的占位符/异常（如 9754）会被 clamp 到 1911。
+- kind 由来源文件名推断（`Regime`→regime / `Province`→province / `Prefecture`→prefecture_polygon），`TYPE_CH` 命中羁縻类则覆盖 jimi。
+
+```bash
+# 一次合并多个级别表（.venv 已装 geopandas）
+.venv/bin/python scripts/chgs_polygon_to_geojson.py Prefecture_Bou.TAB Province_Bou.TAB Regime_Bou.TAB
+.venv/bin/python scripts/chgs_polygon_to_geojson.py Prefecture_Bou.TAB --simplify 0.01   # 加大简化
+# 产物: public/regions/<era>.geojson（按朝代分文件）
+```
+
+## 架构
+
+模块全部通过 `src/main.js` 顺序装配（`initMap → initBasemap → initTimeline → initSearch → initEditor → initLayerControl`），每个模块导出一个 `init*` 函数，运行时在浏览器里协作，无构建期依赖注入。
+
+`src/map.js` 是**中心枢纽**，持有 Leaflet `map` 实例和模块间共享状态，并向其他模块导出 API：
+- `applyYear(year)` — 时间轴拖动时增删 feature 到地图：点按 `start_year ≤ year ≤ end_year`；**面额外要求 `dynasty == eraFor(year)`**（跨朝代面只在起始朝代显示，避免跨时代叠加）。**只管 layer 增删，不碰标签**（标签由 `refreshLabels` 独立维护，见下）。
+- `ensureRegionsForEra(era)` — 按朝代懒加载 `public/regions/<era>.geojson`，404 静默降级
+- `searchPlaces(query)` / `focusPlace(name)` — 搜索与定位高亮（点+面合并遍历）
+- `setPointsVisible(on)` / `setRegionsVisible(on)` — 供 sidebar checkbox 开关图层
+- `addEditedLayer(layer)` / `exportGeoJSON()` — 用户编辑标注的收集与导出（导出合并点+面+编辑层）
+- `getMap()` — 获取 map 实例（editor/basemap 模块需用）
+
+**关键状态约定**：`map.js` 用 `pointLayers[]`（静态点）+ `regionLayers[]`（动态面）分别缓存子 layer 引用。`applyYear` 遍历两者，对引用做 `map.addLayer/removeLayer` + `map.hasLayer` 判定（不重建图层）。新增点 push 进 `pointLayers`，新增面 push 进 `regionLayers`，否则不参与过滤/搜索。
+
+**图层划分（按 z-index 自下而上）**：
+- `histbase` pane（z350，`basemap.js`）— 历史栅格底图瓦片
+- `regions` pane（z380）— `regionLayer`（疆域/政区面，半透明，不压住点）
+- 默认 `overlayPane`（z400）— `pointLayer`（政区点）+ `editLayer`（用户新建，不受过滤影响）
+
+**地名标签（常驻名标）**：点显示 permanent tooltip（州/郡/都城等高级政区名一直显示，县类放大后显示），面用 **hover tooltip**（鼠标移上才显面名，避免与点治所名重叠成「双标签」）。为控性能，标签由 `refreshLabels()` 独立管理、**与 `applyYear` 解耦**：只对「当前可见 + 视口内」的点 bind，总数上限 `MAX_LABELS=250`；县类点需 `zoom ≥ COUNTY_ZOOM(6)`。触发时机为 `map.on('zoomend moveend')` + `applyYear` 后 debounce 150ms（拖动停止才补标签）。`labelLevelOf` 按点 `type` 分 high/low，面返回 `null`（不 permanent）。`map.js` 内联了一份 `DYNASTY_BANDS` + `eraFor`（供面朝代过滤，避免 map↔timeline 循环 import）。改级别阈值/上限改这几个常量。
+
+`src/basemap.js` 独立模块（**不 import 任何项目模块，避免循环依赖**），`setBasemapForEra(era)` 按朝代 swap `L.tileLayer`；无数据的朝代值 `null`（fallback 仅留高德今图）。朝代名由调用方（`timeline.js`）传入，不在 basemap 内重复定义。
+
+`timeline.js` 自己实现拖拽（mousedown/move/up + touch），用 `DYNASTIES` 数组把当前年份映射为所属朝代（`eraFor`）显示在侧栏，公元前用 `formatYear` 格式化为「前 X 年」；时间轴节点标注主要朝代更替年。拖动时用 `requestAnimationFrame` 节流（全量 10522 点，避免每次 mousemove 都全量 `applyYear` 卡顿）。年份变化时依次调用 `map.applyYear` + `map.ensureRegionsForEra(eraFor(year))` + `basemap.setBasemapForEra(eraFor(year))`。
+
+`main.js` 的 `initLayerControl` 绑定 sidebar 三个 checkbox（`#chk-histbase`/`#chk-regions`/`#chk-points`）到各模块的开关函数。
+
+`editor.js` 用 Geoman 在 `pm:create` 后弹属性表单，把填写的属性写回 `layer.feature.properties`，这样 `layer.toGeoJSON()` 导出时能带上属性。
+
+## 数据约定
+
+`.geojson` 文件经 `vite.config.js` 中的自定义插件作为对象 import（开发期用 `node_modules/leaflet` 的相对路径 CSS）。**注意**：此插件会把 `.geojson` 内联打包——点数据（`src/data/tang.geojson`，~2.7MB）走静态 import 可接受；但**面数据顶点量大，必须放 `public/regions/` 运行时 fetch，不能放 `src/data/`**，否则爆体积。`public/` 是 vite 静态目录，不经打包。
+
+政区**点**属性 `type` 来自 CHGS 原始中文值：`县`(最多)/`州`/`郡`/`羁縻州`/`城`/`赕`/`部`/`诏`/`国` 等，`map.js` 的 `styleFor`+`radiusFor` 按政区级别分级渲染（州郡>县，羁縻州虚线，边疆部族另色），同时兼容旧英文值 `capital`/`prefecture`/`region`。新增点 type 需同步更新 `styleFor` 和 `radiusFor`。
+
+疆域**面**用 `properties.kind` 区分语义（避免与点的 `type` 混淆）：`prefecture_polygon`（府州郡面，红棕半透明）/ `province`（省级面 方镇/行省/省/布政司/京師，极淡背景）/ `regime`（割据政权面，青绿虚线）/ `jimi`（羁縻面，紫色虚线）/ `territory`（疆域面，棕红虚线）。新增面 kind 需在 `styleFor` 顶部 `switch(p.kind)` 加分支。`popupHtml` 的 label 也按 kind 显示。
+
+坐标是真实 WGS84 经纬度。点数据只有点；面数据由 polygon 脚本重投影到 WGS84（CHGS 面可能是西安80高斯带）。
+
+`dynasty` 字段在 V6 点数据中由 `v6_cnty_pts_to_geojson.py` 按 `start_year` 推断（跨朝代记录按其起始年归类）；面数据由 `chgs_polygon_to_geojson.py` 同样规则（或用数据的 DYNASTY 列）。**跨语言契约**：朝代名字符串**五处**必须逐字一致——`src/timeline.js` 的 `DYNASTIES[].name`、`src/map.js` 的内联 `DYNASTY_BANDS`（面朝代过滤用）、`src/basemap.js` 的 `BASEMAP_FOR_DYNASTY` key、Python 的 `DYNASTY_BANDS`（v6 脚本与 polygon 脚本两份）、以及 `public/regions/<era>.geojson` 文件名。区间为**半开 `[start, end)`**（14 段，南北宋拆分），朝代建立年归本朝—— 改动时两端比较符必须同为半开。时间范围常量 `MIN_YEAR=-763`/`MAX_YEAR=1911` 两端也需对齐。

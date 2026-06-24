@@ -26,8 +26,9 @@ export function initEditor() {
       <div class="editor-form">
         <label>古地名</label><input id="ef-name" />
         <label>今地</label><input id="ef-modern" />
-        <label>起始年</label><input id="ef-start" type="number" value="618" />
-        <label>终止年</label><input id="ef-end" type="number" value="907" />
+        <label>朝代</label><input id="ef-dynasty" placeholder="如 唐、宋、明（可留空）" />
+        <label>起始年</label><input id="ef-start" type="number" placeholder="如 618（留空则不限）" />
+        <label>终止年</label><input id="ef-end" type="number" placeholder="如 907（留空则不限）" />
         <label>类型</label><input id="ef-type" value="prefecture" />
         <label>备注</label><input id="ef-note" />
         <button id="ef-save">保存</button>
@@ -39,9 +40,9 @@ export function initEditor() {
       const props = {
         name: get('ef-name') || '未命名',
         modern_name: get('ef-modern'),
-        dynasty: '唐',
-        start_year: Number(get('ef-start')) || 618,
-        end_year: Number(get('ef-end')) || 907,
+        dynasty: get('ef-dynasty') || '',
+        start_year: get('ef-start') ? Number(get('ef-start')) : -763,
+        end_year: get('ef-end') ? Number(get('ef-end')) : 1911,
         type: get('ef-type') || 'prefecture',
         note: get('ef-note'),
       };

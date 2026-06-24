@@ -1,7 +1,7 @@
 {
   "name": "chgs-tang-demo",
   "version": "0.1.0",
-  "description": "唐代历史地图最小 demo —— 基于 CHGS 数据模型，Leaflet 实现",
+  "description": "中国历史地图 demo（全朝代，先秦至清）—— 基于 CHGS 数据模型，Leaflet 实现",
   "type": "module",
   "scripts": {
     "dev": "vite",

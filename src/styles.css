@@ -21,6 +21,8 @@ html, body, #app {
   height: 56px;
   background: #7a1f1f;
   color: #fff;
+  position: relative; /* 建立层叠上下文，让 #search-results 浮于 Leaflet 地图(z-index 800+)之上 */
+  z-index: 1001;      /* 高于 Leaflet 控件最高层(1000) */
 }
 
 .brand { font-size: 18px; font-weight: 600; }
@@ -88,6 +90,11 @@ html, body, #app {
 .tips { margin: 0; padding-left: 16px; font-size: 12px; color: #555; line-height: 1.7; }
 .tips b { color: #7a1f1f; }
 
+.layers { list-style: none; margin: 0; padding: 0; font-size: 13px; color: #333; }
+.layers li { padding: 4px 0; }
+.layers label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.layers input { margin: 0; }
+
 /* 地图 */
 #map {
   width: 100%;
@@ -141,6 +148,21 @@ html, body, #app {
   cursor: ew-resize;
   box-shadow: 0 0 6px rgba(0,0,0,0.4);
 }
+
+/* 常驻地名标签（permanent tooltip）：轻量半透明，不挡视线 */
+.leaflet-tooltip.map-label {
+  background: rgba(255, 250, 245, 0.72);
+  border: none;
+  box-shadow: none;
+  color: #3a2a1a;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 0 3px;
+  border-radius: 2px;
+  white-space: nowrap;
+}
+.leaflet-tooltip.map-label.map-label-high { font-weight: 700; color: #5a0d0d; }
+.leaflet-tooltip.map-label::before { display: none; } /* 去掉默认指向小三角 */
 
 /* Leaflet popup 里的属性表 */
 .prop-table { font-size: 13px; border-collapse: collapse; }
