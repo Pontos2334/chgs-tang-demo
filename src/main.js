@@ -1,4 +1,4 @@
-import { initMap, getMap, setPointsVisible, setRegionsVisible } from './map.js';
+import { initMap, getMap, setPointsVisible, setRegionsVisible, setBasemapSide } from './map.js';
 import { initBasemap, setBasemapEnabled } from './basemap.js';
 import { initTimeline } from './timeline.js';
 import { initSearch } from './search.js';
@@ -11,6 +11,9 @@ initSearch();
 initEditor();
 initLayerControl();
 
+// 所有模块装配完成（含 tang.geojson 静态 import 求值）后移除首屏 loading 遮罩。
+document.getElementById('app-loading')?.remove();
+
 /** sidebar 图层开关：绑定三个 checkbox（点 / 疆域面 / 历史栅格底图）。 */
 function initLayerControl() {
   const bind = (id, fn) => {
@@ -21,4 +24,13 @@ function initLayerControl() {
   bind('chk-points', setPointsVisible);
   bind('chk-regions', setRegionsVisible);
   bind('chk-histbase', setBasemapEnabled);
+
+  // 左右半屏各自独立选底图（街道/卫星/地势），任意组合对比
+  const bindSide = (id, side) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('change', () => setBasemapSide(side, el.value));
+  };
+  bindSide('basemap-left', 'left');
+  bindSide('basemap-right', 'right');
 }

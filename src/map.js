@@ -1,11 +1,27 @@
 import L from 'leaflet';
 import 'leaflet-side-by-side';
 import tangData from './data/tang.geojson';
+import { setStatus, toast } from './status.js';
 
-// 高德公开栅格瓦片（无需 key）。矢量(街道) 用于左半今图，影像 用于右半。
+// 高德公开栅格瓦片（无需 key）。矢量(街道)/影像 用于今底图。
 const GAODE_VEC = 'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}';
 const GAODE_IMG = 'https://webst0{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}';
 const GAODE_OPT = { subdomains: '1234', maxZoom: 18, attribution: '© 高德地图' };
+
+// Esri World Hillshade：纯山体阴影晕渲，地势起伏最直观，无地名干扰（衬托历史地名标注）。
+// 注意路径含 Elevation/ 父目录（漏掉会 404）；tile 坐标顺序 {z}/{y}/{x}（Esri REST 行/列）。
+const ESRI_HILLSHADE = 'https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}';
+const ESRI_OPT = { maxZoom: 16, maxNativeZoom: 13, attribution: '© Esri, Earthstar Geographics' };
+
+// 左右半屏各自独立选底图风格（街道/卫星/地势）做对比。默认「街道｜卫星」= 经典古今对照。
+const BASEMAP_STYLES = {
+  streets:   { url: GAODE_VEC,       opt: GAODE_OPT },
+  satellite: { url: GAODE_IMG,       opt: GAODE_OPT },
+  terrain:   { url: ESRI_HILLSHADE,  opt: ESRI_OPT },
+};
+let leftStyle = 'streets';     // 左半屏所选底图
+let rightStyle = 'satellite';  // 右半屏所选底图
+let leftLayer, rightLayer, sideBySideCtrl;
 
 // 矢量政区面运行时加载目录（public/regions，不打包），按朝代分文件。
 // 命名须与 timeline.js 的 eraFor 返回值、polygon 脚本的 dynasty 分组一致。
@@ -26,8 +42,9 @@ let regionsVisible = true;
 
 export function initMap() {
   map = L.map('map', { center: [36, 110], zoom: 4, zoomControl: true });
-  const left = L.tileLayer(GAODE_VEC, GAODE_OPT).addTo(map);
-  const right = L.tileLayer(GAODE_IMG, GAODE_OPT).addTo(map);
+  // 左右半屏各自按所选风格创建底图（默认街道｜卫星）。任一侧可由 sidebar 切换器独立更换。
+  leftLayer = L.tileLayer(BASEMAP_STYLES[leftStyle].url, BASEMAP_STYLES[leftStyle].opt).addTo(map);
+  rightLayer = L.tileLayer(BASEMAP_STYLES[rightStyle].url, BASEMAP_STYLES[rightStyle].opt).addTo(map);
 
   editLayer = L.layerGroup().addTo(map);
 
@@ -48,9 +65,8 @@ export function initMap() {
     },
   }).addTo(map);
 
-  // 分屏对比：左=高德矢量街道(今)，右=高德影像(卫星)。历史地名标注层全图叠加，
-  // 与底图今名共同构成「古今对照」。
-  L.control.sideBySide([left], [right]).addTo(map);
+  // 分屏对比控件：左｜右各自所选底图（默认街道｜卫星）。历史地名标注全图叠加其上。
+  sideBySideCtrl = L.control.sideBySide([leftLayer], [rightLayer]).addTo(map);
 
   // 缩放/平移停止后按视口刷新 permanent 标签（moveend 天然低频）
   map.on('zoomend moveend', refreshLabels);
@@ -257,15 +273,25 @@ export function scheduleRegionsUpdate(year) {
   }, 1000);
 }
 
+/** 立即刷新面（绕过 debounce）：供时间轴「播放」调用——持续播放时 scheduleRegionsUpdate 的
+ *  1 秒 debounce 永远不会触发，故播放循环每步直接调用本函数让面跟上。 */
+export function flushRegions() {
+  clearTimeout(_regionTimer);
+  applyRegions(currentYear);
+  ensureRegionsForEra(eraFor(currentYear));
+}
+
 /** 按朝代懒加载矢量政区面。无数据(唐及以前常见)时静默降级，不报错。 */
 export async function ensureRegionsForEra(era) {
   if (!era || loadedEras.has(era)) return;
   loadedEras.add(era);
+  setStatus(`加载「${era}」政区面…`);
   try {
     const res = await fetch(`${REGIONS_DIR}/${era}.geojson`);
     if (!res.ok) {
       // 404 等：该朝代无面数据，属正常（早期朝代 polygon 稀疏）。
       loadedEras.delete(era);
+      setStatus(null);
       return;
     }
     const data = await res.json();
@@ -280,8 +306,11 @@ export async function ensureRegionsForEra(era) {
       },
     }).addTo(regionLayer);
     applyRegions(currentYear); // 用当前年份重新过滤面，让新加载的面也按时间显示/隐藏
+    setStatus(null);
   } catch (e) {
     loadedEras.delete(era);
+    setStatus(null);
+    toast('政区面加载失败，请稍后重试');
     console.warn(`[regions] 加载 ${era} 面数据失败:`, e);
   }
 }
@@ -339,3 +368,24 @@ export function setPointsVisible(on) { pointsVisible = on; applyYear(currentYear
 export function setRegionsVisible(on) { regionsVisible = on; applyRegions(currentYear); }
 
 export function getMap() { return map; }
+
+/** 切换某一半屏的底图风格。side = 'left' | 'right'，style ∈ streets/satellite/terrain。
+ *  左右各自独立，可任意组合对比（如「地势｜卫星」「街道｜地势」）。 */
+export function setBasemapSide(side, style) {
+  if (!BASEMAP_STYLES[style]) return;
+  if (side === 'left') {
+    if (style === leftStyle) return;
+    leftStyle = style;
+    map.removeLayer(leftLayer);
+    const { url, opt } = BASEMAP_STYLES[style];
+    leftLayer = L.tileLayer(url, opt).addTo(map);
+    sideBySideCtrl.setLeftLayers([leftLayer]);
+  } else {
+    if (style === rightStyle) return;
+    rightStyle = style;
+    map.removeLayer(rightLayer);
+    const { url, opt } = BASEMAP_STYLES[style];
+    rightLayer = L.tileLayer(url, opt).addTo(map);
+    sideBySideCtrl.setRightLayers([rightLayer]);
+  }
+}

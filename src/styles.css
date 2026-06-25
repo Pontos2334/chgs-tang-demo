@@ -7,6 +7,48 @@ html, body, #app {
   color: #1f2933;
 }
 
+/* 首屏 loading 遮罩（main.js 移除前可见，fixed 覆盖全视口） */
+#app-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: #faf6f0;
+  color: #7a1f1f;
+}
+#app-loading .spinner {
+  width: 38px;
+  height: 38px;
+  border: 4px solid #ecd9c8;
+  border-top-color: #7a1f1f;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+#app-loading .loading-text { font-size: 14px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* 轻量 toast（status.js 触发） */
+#toast {
+  position: fixed;
+  left: 50%;
+  bottom: 80px;
+  transform: translate(-50%, 20px);
+  background: rgba(40, 20, 16, 0.92);
+  color: #fff;
+  padding: 10px 18px;
+  border-radius: 6px;
+  font-size: 13px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s, transform 0.25s;
+  z-index: 2000;
+}
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+
 #app {
   display: grid;
   grid-template-rows: auto 1fr auto;
@@ -87,6 +129,19 @@ html, body, #app {
 .current-year { font-size: 36px; font-weight: 700; color: #1f2933; line-height: 1; }
 .current-era { font-size: 13px; color: #6b5840; margin-top: 6px; }
 
+/* 点击大年份数字后的内联输入框（适配 36px 文本高度） */
+#year-input {
+  font-size: 30px;
+  font-weight: 700;
+  width: 150px;
+  padding: 0 4px;
+  border: 1px solid #c9a98a;
+  border-radius: 4px;
+  outline: none;
+  color: #1f2933;
+  font-family: inherit;
+}
+
 .tips { margin: 0; padding-left: 16px; font-size: 12px; color: #555; line-height: 1.7; }
 .tips b { color: #7a1f1f; }
 
@@ -94,6 +149,19 @@ html, body, #app {
 .layers li { padding: 4px 0; }
 .layers label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .layers input { margin: 0; }
+.basemap-hint { font-size: 11px; color: #8a7a66; margin-top: 6px; line-height: 1.5; }
+
+/* 左右半屏底图选择器 */
+.basemap-pick { display: flex; flex-direction: column; gap: 8px; }
+.basemap-pick-label {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; font-size: 12px; color: #6b5840; cursor: default;
+}
+.basemap-pick-label select {
+  flex: 1; padding: 3px 6px; font-size: 13px; color: #1f2933;
+  border: 1px solid #d8c4ad; border-radius: 4px; background: #fff;
+  font-family: inherit; cursor: pointer;
+}
 
 /* 地图 */
 #map {
@@ -113,6 +181,42 @@ html, body, #app {
   color: #fff;
 }
 .tl-label { font-size: 13px; opacity: 0.9; white-space: nowrap; }
+/* 时间轴播放按钮 */
+#tl-play {
+  flex: 0 0 auto;
+  padding: 4px 14px;
+  font-size: 13px;
+  color: #7a1f1f;
+  background: #fff;
+  border: none;
+  border-radius: 16px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#tl-play:hover { background: #fff5f0; }
+/* 异步状态文字（加载面/底图时显示） */
+#status-indicator {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  opacity: 0.92;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 200px;
+}
+#status-indicator::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 5px;
+  border: 2px solid rgba(255,255,255,0.35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  vertical-align: -1px;
+  animation: spin 0.8s linear infinite;
+}
 #timeline {
   flex: 1;
   height: 36px;

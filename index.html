@@ -10,6 +10,9 @@
 </head>
 <body>
   <div id="app">
+    <!-- 首屏加载遮罩：tang.geojson（~2.7MB）静态 import 期间显示，init 完由 main.js 移除 -->
+    <div id="app-loading"><div class="spinner"></div><div class="loading-text">正在加载历史地图…</div></div>
+
     <header id="topbar">
       <div class="brand">中国历史地图 <span class="brand-sub">CHGS Demo</span></div>
       <div class="search-wrap">
@@ -24,6 +27,26 @@
           <h3>当前年份</h3>
           <div id="current-year" class="current-year">741</div>
           <div id="current-era" class="current-era">唐</div>
+        </section>
+        <section>
+          <h3>底图对比</h3>
+          <div class="basemap-pick">
+            <label class="basemap-pick-label">左半屏
+              <select id="basemap-left">
+                <option value="streets" selected>街道（今）</option>
+                <option value="satellite">卫星</option>
+                <option value="terrain">地势（晕渲）</option>
+              </select>
+            </label>
+            <label class="basemap-pick-label">右半屏
+              <select id="basemap-right">
+                <option value="streets">街道（今）</option>
+                <option value="satellite" selected>卫星</option>
+                <option value="terrain">地势（晕渲）</option>
+              </select>
+            </label>
+          </div>
+          <div class="basemap-hint">拖中央竖线左右对照</div>
         </section>
         <section>
           <h3>图层</h3>
@@ -52,8 +75,12 @@
       <div class="tl-label">前 763 · 先秦</div>
       <div id="timeline"></div>
       <div class="tl-label">1911 · 清</div>
+      <button id="tl-play" type="button">▶ 播放</button>
+      <span id="status-indicator" hidden></span>
     </footer>
   </div>
+
+  <div id="toast"></div>
 
   <script type="module" src="/src/main.js"></script>
 </body>

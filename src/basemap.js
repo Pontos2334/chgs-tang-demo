@@ -1,4 +1,5 @@
 import L from 'leaflet';
+import { setStatus } from './status.js'; // 无依赖叶子模块，import 它不引入循环
 
 // 历史栅格底图：谭其骧《中国历史地图集》分幅图瓦片，按朝代切换。
 //
@@ -58,6 +59,11 @@ export function setBasemapForEra(era) {
     opacity: 0.85,
     attribution: '谭其骧《中国历史地图集》',
   }).addTo(map);
+
+  // 瓦片到位后清状态；万一瓦片全 404（load 仍会触发），兜底 8 秒后清，避免常驻。
+  setStatus('加载历史底图…');
+  currentBase.once('load', () => setStatus(null));
+  setTimeout(() => setStatus(null), 8000);
 }
 
 /** 总开关：关时移除并隐藏历史底图；开时按当前朝代重建。 */

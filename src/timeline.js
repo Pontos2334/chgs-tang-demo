@@ -1,4 +1,4 @@
-import { applyYear, scheduleRegionsUpdate } from './map.js';
+import { applyYear, scheduleRegionsUpdate, flushRegions } from './map.js';
 import { setBasemapForEra } from './basemap.js';
 
 // 全朝代时间跨度。与 scripts/v6_cnty_pts_to_geojson.py 的 MIN_YEAR/MAX_YEAR 对齐。
@@ -45,10 +45,59 @@ export function formatYear(year) {
 
 let current = 741; // 首屏默认唐开元盛期（数据密集、视觉锚点）
 
+// DOM 句柄（initTimeline 内赋值），供模块级 setYear / 播放 / 输入使用。
+let handleEl = null;
+let yearEl = null;
+let eraEl = null;
+let playBtn = null;
+
+// 播放状态
+let playing = false;
+let playTimer = null;
+const PLAY_INTERVAL = 220; // ms
+const PLAY_STEP = 5;       // 每步推进年数
+
+/** 设置当前年份并刷新地图（点实时 / 面 debounce / 底图缓存）。模块级，被拖动、播放、
+ *  键盘、输入框复用。仅更新 DOM 与图层，不触碰播放状态。 */
+function setYear(year) {
+  current = Math.max(MIN_YEAR, Math.min(MAX_YEAR, Math.round(year)));
+  const pct = ((current - MIN_YEAR) / (MAX_YEAR - MIN_YEAR)) * 100;
+  if (handleEl) handleEl.style.left = `${pct}%`;
+  if (yearEl) yearEl.textContent = formatYear(current);
+  if (eraEl) eraEl.textContent = eraFor(current);
+  applyYear(current);
+  // 面数据量大、addLayer/removeLayer 成本高：拖动期间完全不碰面，只在时间停留满 1 秒后
+  // 才按当前年份过滤面并懒加载新朝代面（scheduleRegionsUpdate 内部 debounce）。
+  scheduleRegionsUpdate(current);
+  // 切换历史栅格底图（basemap 内部按 url 缓存，同朝代 noop）。
+  setBasemapForEra(eraFor(current));
+}
+
+/** 停止播放并恢复按钮文案。 */
+function stopPlay() {
+  playing = false;
+  if (playTimer) { clearInterval(playTimer); playTimer = null; }
+  if (playBtn) playBtn.textContent = '▶ 播放';
+}
+
+function togglePlay() {
+  if (playing) { stopPlay(); return; }
+  playing = true;
+  if (playBtn) playBtn.textContent = '⏸ 暂停';
+  playTimer = setInterval(() => {
+    const next = current + PLAY_STEP;
+    if (next >= MAX_YEAR) { setYear(MAX_YEAR); stopPlay(); return; }
+    setYear(next);
+    // 持续播放时 scheduleRegionsUpdate 的 1 秒 debounce 永不触发，每步直接刷新面。
+    flushRegions();
+  }, PLAY_INTERVAL);
+}
+
 export function initTimeline() {
   const el = document.getElementById('timeline');
-  const yearEl = document.getElementById('current-year');
-  const eraEl = document.getElementById('current-era');
+  yearEl = document.getElementById('current-year');
+  eraEl = document.getElementById('current-era');
+  playBtn = document.getElementById('tl-play');
 
   // 节点标记：主要朝代分界点
   MARK_YEARS.forEach((y) => {
@@ -62,24 +111,9 @@ export function initTimeline() {
   });
 
   // 拖动手柄
-  const handle = document.createElement('div');
-  handle.id = 'tl-handle';
-  el.appendChild(handle);
-
-  function setYear(year) {
-    current = Math.max(MIN_YEAR, Math.min(MAX_YEAR, Math.round(year)));
-    const pct = ((current - MIN_YEAR) / (MAX_YEAR - MIN_YEAR)) * 100;
-    handle.style.left = `${pct}%`;
-    yearEl.textContent = formatYear(current);
-    eraEl.textContent = eraFor(current);
-    applyYear(current);
-    // 面数据量大、addLayer/removeLayer 成本高：拖动期间完全不碰面，只在时间停留满 1 秒后
-    // 才按当前年份过滤面并懒加载新朝代面（scheduleRegionsUpdate 内部 debounce）。
-    scheduleRegionsUpdate(current);
-    // 切换历史栅格底图（basemap 内部按 url 缓存，同朝代 noop）。
-    const era = eraFor(current);
-    setBasemapForEra(era);
-  }
+  handleEl = document.createElement('div');
+  handleEl.id = 'tl-handle';
+  el.appendChild(handleEl);
 
   function yearFromEvent(e) {
     const rect = el.getBoundingClientRect();
@@ -101,7 +135,7 @@ export function initTimeline() {
     });
   };
 
-  const start = (e) => { dragging = true; setYear(yearFromEvent(e)); };
+  const start = (e) => { dragging = true; if (playing) stopPlay(); setYear(yearFromEvent(e)); };
   const move = (e) => { if (dragging) scheduleSet(e); };
   const end = () => { dragging = false; };
 
@@ -114,7 +148,60 @@ export function initTimeline() {
 
   // 点击节点直接跳转
   el.addEventListener('click', (e) => {
-    if (e.target.classList.contains('tl-node')) setYear(Number(e.target.dataset.year));
+    if (e.target.classList.contains('tl-node')) { stopPlay(); setYear(Number(e.target.dataset.year)); }
+  });
+
+  // 播放按钮
+  if (playBtn) playBtn.addEventListener('click', togglePlay);
+
+  // 点击大年份数字 → 内联输入框直接跳转（公元前用负数，如 -100）
+  if (yearEl) {
+    yearEl.style.cursor = 'text';
+    yearEl.title = '点击输入年份跳转（公元前用负数）';
+    yearEl.addEventListener('click', () => {
+      if (yearEl.querySelector('input')) return;
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.id = 'year-input';
+      input.value = current;
+      input.step = 1;
+      input.placeholder = '如 -100';
+      yearEl.textContent = '';
+      yearEl.appendChild(input);
+      input.focus();
+      input.select();
+
+      const commit = () => {
+        const v = Number(input.value);
+        if (Number.isFinite(v)) {
+          stopPlay();
+          setYear(v);
+        } else {
+          yearEl.textContent = formatYear(current);
+        }
+      };
+      input.addEventListener('blur', commit, { once: true });
+      input.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') { ev.preventDefault(); input.blur(); }
+        else if (ev.key === 'Escape') {
+          input.removeEventListener('blur', commit);
+          yearEl.textContent = formatYear(current);
+        }
+        ev.stopPropagation(); // 不冒泡到 window 的 ←/→ 微调
+      });
+    });
+  }
+
+  // 键盘 ←/→ 微调（焦点不在输入框时；Shift 加速 ×10）
+  window.addEventListener('keydown', (e) => {
+    const tag = document.activeElement && document.activeElement.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      if (playing) stopPlay();
+      const d = (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 10 : 1);
+      setYear(current + d);
+    }
   });
 
   setYear(current);

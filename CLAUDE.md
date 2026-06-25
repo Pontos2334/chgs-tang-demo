@@ -52,27 +52,32 @@ python scripts/v6_cnty_pts_to_geojson.py path/to/v6_time_cnty_pts_gbk.shp --star
 模块全部通过 `src/main.js` 顺序装配（`initMap → initBasemap → initTimeline → initSearch → initEditor → initLayerControl`），每个模块导出一个 `init*` 函数，运行时在浏览器里协作，无构建期依赖注入。
 
 `src/map.js` 是**中心枢纽**，持有 Leaflet `map` 实例和模块间共享状态，并向其他模块导出 API：
-- `applyYear(year)` — 时间轴拖动时增删 feature 到地图：点按 `start_year ≤ year ≤ end_year`；**面额外要求 `dynasty == eraFor(year)`**（跨朝代面只在起始朝代显示，避免跨时代叠加）。**只管 layer 增删，不碰标签**（标签由 `refreshLabels` 独立维护，见下）。
-- `ensureRegionsForEra(era)` — 按朝代懒加载 `public/regions/<era>.geojson`，404 静默降级
+- `applyYear(year)` — 按年份增删「点」到地图（`start_year ≤ year ≤ end_year`），每帧实时（拖动时调用）。**只管点的 layer 增删，不碰标签**（标签由 `refreshLabels` 独立维护，见下）。
+- `scheduleRegionsUpdate(year)` / `flushRegions()` — 「面」过滤入口（面 addLayer/removeLayer 成本高，是拖动卡顿主因）：前者 debounce 1 秒（拖动停留后才过滤 + 懒加载新朝代面），后者立即刷新（供时间轴「播放」每步调用，绕过 debounce）。面显示条件 = start/end_year + `dynasty == eraFor(year)`（跨朝代面只在起始朝代显示）+ `regionsVisible`。
+- `ensureRegionsForEra(era)` — 按朝代懒加载 `public/regions/<era>.geojson`；404 静默降级（早期朝代无面数据属正常），真·网络异常走 `status.toast`，加载中/完成走 `status.setStatus`。
 - `searchPlaces(query)` / `focusPlace(name)` — 搜索与定位高亮（点+面合并遍历）
 - `setPointsVisible(on)` / `setRegionsVisible(on)` — 供 sidebar checkbox 开关图层
+- `setBasemapSide(side, style)` — 左/右半屏各自换「今底图」（`side`∈left/right，`style`∈streets/satellite/terrain），任意组合对比；复用 sideBySide 控件对应侧
 - `addEditedLayer(layer)` / `exportGeoJSON()` — 用户编辑标注的收集与导出（导出合并点+面+编辑层）
 - `getMap()` — 获取 map 实例（editor/basemap 模块需用）
 
 **关键状态约定**：`map.js` 用 `pointLayers[]`（静态点）+ `regionLayers[]`（动态面）分别缓存子 layer 引用。`applyYear` 遍历两者，对引用做 `map.addLayer/removeLayer` + `map.hasLayer` 判定（不重建图层）。新增点 push 进 `pointLayers`，新增面 push 进 `regionLayers`，否则不参与过滤/搜索。
 
 **图层划分（按 z-index 自下而上）**：
-- `histbase` pane（z350，`basemap.js`）— 历史栅格底图瓦片
+- 默认 `tilePane`（z200）— **今底图**：左右分屏（`leaflet-side-by-side`），各自由 sidebar 两个下拉独立选 `streets`(高德矢量) / `satellite`(高德影像) / `terrain`(Esri World Hillshade 地势晕渲，URL 须含 `Elevation/` 父目录否则 404)。注意高德=GCJ-02、Esri/历史数据=WGS84，二者差几百米坐标偏移（见数据约定）。
+- `histbase` pane（z350，`basemap.js`）— 历史栅格底图瓦片（谭图，按朝代 swap，多朝代为 null）
 - `regions` pane（z380）— `regionLayer`（疆域/政区面，半透明，不压住点）
 - 默认 `overlayPane`（z400）— `pointLayer`（政区点）+ `editLayer`（用户新建，不受过滤影响）
 
 **地名标签（常驻名标）**：点显示 permanent tooltip（州/郡/都城等高级政区名一直显示，县类放大后显示），面用 **hover tooltip**（鼠标移上才显面名，避免与点治所名重叠成「双标签」）。为控性能，标签由 `refreshLabels()` 独立管理、**与 `applyYear` 解耦**：只对「当前可见 + 视口内」的点 bind，总数上限 `MAX_LABELS=250`；县类点需 `zoom ≥ COUNTY_ZOOM(6)`。触发时机为 `map.on('zoomend moveend')` + `applyYear` 后 debounce 150ms（拖动停止才补标签）。`labelLevelOf` 按点 `type` 分 high/low，面返回 `null`（不 permanent）。`map.js` 内联了一份 `DYNASTY_BANDS` + `eraFor`（供面朝代过滤，避免 map↔timeline 循环 import）。改级别阈值/上限改这几个常量。
 
-`src/basemap.js` 独立模块（**不 import 任何项目模块，避免循环依赖**），`setBasemapForEra(era)` 按朝代 swap `L.tileLayer`；无数据的朝代值 `null`（fallback 仅留高德今图）。朝代名由调用方（`timeline.js`）传入，不在 basemap 内重复定义。
+`src/basemap.js` 管历史栅格底图（谭图）：`setBasemapForEra(era)` 按朝代 swap `L.tileLayer`，瓦片 `load` 事件接入 `status.setStatus`（「加载历史底图…」+8s 兜底）；无数据的朝代 `BASEMAP_FOR_DYNASTY[era]=null`（不叠加）。仅 import 无依赖的 `status.js` 叶子模块（不构成循环）。朝代名由 `timeline.js` 传入，不在 basemap 内重复定义。
 
-`timeline.js` 自己实现拖拽（mousedown/move/up + touch），用 `DYNASTIES` 数组把当前年份映射为所属朝代（`eraFor`）显示在侧栏，公元前用 `formatYear` 格式化为「前 X 年」；时间轴节点标注主要朝代更替年。拖动时用 `requestAnimationFrame` 节流（全量 10522 点，避免每次 mousemove 都全量 `applyYear` 卡顿）。年份变化时依次调用 `map.applyYear` + `map.ensureRegionsForEra(eraFor(year))` + `basemap.setBasemapForEra(eraFor(year))`。
+`src/status.js`（无依赖叶子模块）统一用户可见反馈：`setStatus(text)` 写 timeline-bar 的 `#status-indicator`（异步加载提示），`toast(msg)` 显示短时错误（3 秒）。被 map.js / basemap.js 共用，避免循环依赖。
 
-`main.js` 的 `initLayerControl` 绑定 sidebar 三个 checkbox（`#chk-histbase`/`#chk-regions`/`#chk-points`）到各模块的开关函数。
+`timeline.js` 自己实现拖拽（mousedown/move/up + touch，`requestAnimationFrame` 节流，避免每次 mousemove 全量 applyYear 10522 点卡顿），用 `DYNASTIES` 数组把年份映射为所属朝代（`eraFor`）显示在侧栏，公元前用 `formatYear` 格式化为「前 X 年」；时间轴节点标注主要朝代更替年。`setYear()` 是模块级推进函数，被四种交互复用：拖动、**▶播放**（每 220ms +5 年，播放时每步调 `flushRegions` 让面跟上，拖动/键盘/输入会自动暂停）、**点击侧栏大年份数字 → 内联输入框跳转**（公元前用负数，如 -100）、**←/→ 键盘微调**（Shift 加速 ×10，焦点在输入框时不响应）。年份变化时依次调用 `map.applyYear` + `map.scheduleRegionsUpdate`（面 debounce 1s）+ `basemap.setBasemapForEra`。
+
+`main.js` 顺序装配各模块后移除首屏 `#app-loading` 遮罩（`tang.geojson` 静态 import 期间显示，避免白屏）。`initLayerControl` 绑定 sidebar：三个图层 checkbox（`#chk-histbase`/`#chk-regions`/`#chk-points`）+ 左右底图两个下拉（`#basemap-left`/`#basemap-right` → `setBasemapSide`）。
 
 `editor.js` 用 Geoman 在 `pm:create` 后弹属性表单，把填写的属性写回 `layer.feature.properties`，这样 `layer.toGeoJSON()` 导出时能带上属性。
 
@@ -85,5 +90,7 @@ python scripts/v6_cnty_pts_to_geojson.py path/to/v6_time_cnty_pts_gbk.shp --star
 疆域**面**用 `properties.kind` 区分语义（避免与点的 `type` 混淆）：`prefecture_polygon`（府州郡面，红棕半透明）/ `province`（省级面 方镇/行省/省/布政司/京師，极淡背景）/ `regime`（割据政权面，青绿虚线）/ `jimi`（羁縻面，紫色虚线）/ `territory`（疆域面，棕红虚线）。新增面 kind 需在 `styleFor` 顶部 `switch(p.kind)` 加分支。`popupHtml` 的 label 也按 kind 显示。
 
 坐标是真实 WGS84 经纬度。点数据只有点；面数据由 polygon 脚本重投影到 WGS84（CHGS 面可能是西安80高斯带）。
+
+**底图坐标基准不一**：高德街道/卫星是 **GCJ-02**（「火星坐标」，中国强制加密偏移，与 WGS84 差几十~几百米），Esri 地势与全部历史点/面数据是 **WGS84**。因此「地势 vs 高德」分屏对比会有百米级错位——**地势与历史点/面才是精确对齐的，是高德那一侧偏了**。要彻底对齐需把高德换成 WGS84 源（如 Esri World Imagery 影像 / OpenStreetMap）。
 
 `dynasty` 字段在 V6 点数据中由 `v6_cnty_pts_to_geojson.py` 按 `start_year` 推断（跨朝代记录按其起始年归类）；面数据由 `chgs_polygon_to_geojson.py` 同样规则（或用数据的 DYNASTY 列）。**跨语言契约**：朝代名字符串**五处**必须逐字一致——`src/timeline.js` 的 `DYNASTIES[].name`、`src/map.js` 的内联 `DYNASTY_BANDS`（面朝代过滤用）、`src/basemap.js` 的 `BASEMAP_FOR_DYNASTY` key、Python 的 `DYNASTY_BANDS`（v6 脚本与 polygon 脚本两份）、以及 `public/regions/<era>.geojson` 文件名。区间为**半开 `[start, end)`**（14 段，南北宋拆分），朝代建立年归本朝—— 改动时两端比较符必须同为半开。时间范围常量 `MIN_YEAR=-763`/`MAX_YEAR=1911` 两端也需对齐。
