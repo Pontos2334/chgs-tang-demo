@@ -8,7 +8,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 三层视觉，对应三类数据：
 - **政区点**（`src/data/tang.geojson`，真实 CHGIS V6 县级点，约 10522 个，静态 import）—— 可交互、可搜索、参与时间过滤。
-- **疆域/政区面**（`public/regions/<era>.geojson`，按朝代懒加载 fetch，**不打包**）—— 真实 CHGIS V4 行政区划面（府州郡/省级/政权），叠在底图上同样按年份过滤。由 `scripts/chgs_polygon_to_geojson.py` 从 MapInfo `.TAB` 生成，共 14 个朝代文件、约 2516 个面。**覆盖偏中原东南、缺边疆**（V4 数据本身局限）。
+- **疆域/政区面**（`public/regions/<era>.geojson`，按朝代懒加载 fetch，**不打包**）—— 真实 CHGIS 数据叠在底图上按年份过滤，分三层叠加：
+  - **府级面 prefecture_polygon**（3830 面）：来自 **CHGIS V6** Time Series Prefecture Polygons（`v6_time_pref_pgn_gbk_wgs84`，2016 哈佛复旦版，比 V4 更密更全）。
+  - **省级/政权面 province+regime**（约 500 面）：来自 **CHGS V4**（V6 无此级别，沿用 V4 的 `Province_Bou`/`Regime_Bou`）。V4 的 `Regime_Bou` 仅东南 11 个小割据。
+  - **边疆政权/整体疆域面**（regime+territory）：来自开源 [aourednik/historical-basemaps](https://github.com/aourednik/historical-basemaps) —— **CHGS 不收录边疆少数民族政权**（吐蕃/南诏/渤海/回鹘/辽/夏/金/蒙古…），这是其设计边界，非数据不全；此层专门补这块，另取中央王朝整体疆域（territory）铺背景、填充府级面缝隙。目前仅配唐朝（见 `scripts/import_aourednik_regimes.py` 的 `DYNASTY_CONFIG`），全朝代待扩展。
+  - 共 14 个朝代文件、约 4330 面（+ 唐朝 aourednik 5 面）。重建管线：`chgs_polygon_to_geojson.py`（V6 shp→府级）→ `merge_v6_prefecture.py`（合并 V4 省/政权）→ `import_aourednik_regimes.py`（追加边疆政权，幂等，按 `properties.source=='aourednik'` 去重）。
+  - **本质局限（重要认知）**：CHGS 面是「设治辖区示意面」，天然离散、不拼合成完整国土、府级面之间有缝、边疆只有点。想看「谭图那样完整连续的省州界」靠矢量做不到——正确架构是 **谭图栅格底图（完整边界，视觉）+ CHGS 矢量面（可交互查询）** 双层；但 `basemap.js` 的 `BASEMAP_FOR_DYNASTY` 目前几乎全 `null`（瓦片未切），这是当前「看不到完整边界」的主因，待补瓦片。
 - **历史栅格底图**（`public/tiles/<era>/`，谭其骧《中国历史地图集》瓦片，按朝代 swap）—— 是图片，覆盖全朝代但不可交互。`src/basemap.js` 的 `BASEMAP_FOR_DYNASTY` 默认全 `null`，待填入真实瓦片 URL。
 
 ## 常用命令
@@ -45,6 +50,15 @@ python scripts/v6_cnty_pts_to_geojson.py path/to/v6_time_cnty_pts_gbk.shp --star
 .venv/bin/python scripts/chgs_polygon_to_geojson.py Prefecture_Bou.TAB Province_Bou.TAB Regime_Bou.TAB
 .venv/bin/python scripts/chgs_polygon_to_geojson.py Prefecture_Bou.TAB --simplify 0.01   # 加大简化
 # 产物: public/regions/<era>.geojson（按朝代分文件）
+```
+
+`scripts/merge_v6_prefecture.py` —— 把 `chgs_polygon_to_geojson.py` 生成的 V6 府级面（`/tmp/v6_regions`）与备份 `public/regions.bak/` 里 `kind != prefecture_polygon` 的省/政权面按朝代合并，覆盖回 `public/regions/`。一次性脚本（V6 府级替换 V4 府级时用）。
+
+`scripts/import_aourednik_regimes.py` —— 从开源 aourednik/historical-basemaps 下载 `world_YYYY.geojson`，按 `DYNASTY_CONFIG`（朝代→断面年份→政权映射）提取 CHGS 缺失的边疆政权（regime）与中央王朝整体疆域（territory），追加进对应 `<era>.geojson`。**幂等**：按 `properties.source=='aourednik'` 去重，可重复跑。目前仅配唐朝，扩展全朝代只需往 `DYNASTY_CONFIG` 加条目（注意 aourednik 的 NAME 拼写，如回鹘是 `Ouighurs` 少个 o，脚本用 `contains` 不区分大小写兜底）。
+
+```bash
+.venv/bin/python scripts/import_aourednik_regimes.py            # 跑配置里所有朝代
+.venv/bin/python scripts/import_aourednik_regimes.py --era 唐  # 只跑唐朝
 ```
 
 ## 架构
