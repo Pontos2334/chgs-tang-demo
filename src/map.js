@@ -2,6 +2,9 @@ import L from 'leaflet';
 import 'leaflet-side-by-side';
 import tangData from './data/tang.geojson';
 import { setStatus, toast } from './status.js';
+// 运行期才调用 setYear（用户点 popup 里的「跳转到存在时间」按钮时），
+// 故与 timeline.js 的循环 import 在求值期无副作用，安全。
+import { setYear as jumpToYear, getCurrentYear } from './timeline.js';
 
 // 高德公开栅格瓦片（无需 key）。矢量(街道)/影像 用于今底图。
 const GAODE_VEC = 'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}';
@@ -163,6 +166,29 @@ function popupHtml(p) {
       ${p.dynasty ? `<tr><td>朝代</td><td>${p.dynasty}</td></tr>` : ''}
       ${p.note ? `<tr><td valign="top">注</td><td>${p.note}</td></tr>` : ''}
     </table>`;
+}
+
+/** 搜索定位 popup：在属性表下追加「跳转到存在时间」按钮。
+ *  搜到的地点常不在当前年份范围内（图层未渲染），按钮可把时间轴跳到该地点存在区间内。 */
+function buildFocusPopup(p) {
+  const wrap = document.createElement('div');
+  wrap.innerHTML = popupHtml(p);
+  const now = getCurrentYear();
+  const inRange = p.start_year <= now && now <= p.end_year;
+  const btn = document.createElement('button');
+  btn.className = 'popup-jump-btn';
+  // 跳到存在区间内：优先起始年（落点即设治）；setYear 内部会 clamp 到全局范围
+  btn.addEventListener('click', () => jumpToYear(p.start_year));
+  btn.textContent = inRange
+    ? `跳转到 ${formatJumpYear(p.start_year)}（设治）`
+    : `跳转到存在时间 ${formatJumpYear(p.start_year)} – ${formatJumpYear(p.end_year)}`;
+  btn.addEventListener('click', () => jumpToYear(target));
+  wrap.appendChild(btn);
+  return wrap;
+}
+
+function formatJumpYear(y) {
+  return y < 0 ? `前${-y}年` : `${y}年`;
 }
 
 // 县级地名标签出现的缩放阈值；州郡都城等高级政区按视口显示，县类放大到此级 + 视口内才显示。
@@ -352,18 +378,43 @@ function findBestLayerByName(name) {
   return layers[0];
 }
 
-/** 定位并高亮某个地名 */
+let focusMarker = null;     // 搜索定位时独立放置的醒目标记（不依赖匹配图层是否在地图上）
+let focusTimer = null;
+
+/** 定位并高亮某个地名。
+ *  注意：匹配到的图层可能不在当前年份范围内（未被 addTo(map)），直接对它 setStyle/openPopup 用户看不见。
+ *  因此这里独立放一个脉冲标记到目标坐标，popup 也挂在它上面，与底层图层是否渲染无关。 */
 export function focusPlace(name, options = {}) {
   const layer = findBestLayerByName(name);
   if (!layer) return;
   const latlng = layer.getLatLng ? layer.getLatLng() : layer.getBounds().getCenter();
   map.flyTo(latlng, Math.max(map.getZoom(), options.zoom || 7), { duration: 0.6 });
-  layer.openPopup();
   notifyPlaceFocus(layer.feature.properties, { source: options.source || 'focus' });
-  // 短暂高亮
-  const orig = styleFor(layer.feature.properties);
-  if (layer.setStyle) layer.setStyle({ color: '#ffd700', weight: 4 });
-  setTimeout(() => { if (layer.setStyle) layer.setStyle(orig); }, 1500);
+
+  // 清掉上一次的标记
+  if (focusMarker) { map.removeLayer(focusMarker); focusMarker = null; }
+  clearTimeout(focusTimer);
+
+  // 独立醒目标记：脉冲圆环 divIcon，确保即使底层图层不在当前年份也能看见落点
+  const icon = L.divIcon({
+    className: 'focus-marker',
+    html: '<span class="focus-marker-ring"></span><span class="focus-marker-dot"></span>',
+    iconSize: [26, 26],
+    iconAnchor: [13, 13],
+  });
+  focusMarker = L.marker(latlng, { icon, zIndexOffset: 1000 }).addTo(map);
+  focusMarker.bindPopup(buildFocusPopup(layer.feature.properties)).openPopup();
+
+  // 同步给底层可见图层一个短暂金边（若它恰好在地图上）
+  if (map.hasLayer(layer) && layer.setStyle) {
+    const orig = styleFor(layer.feature.properties);
+    layer.setStyle({ color: '#ffd700', weight: 4 });
+    setTimeout(() => { if (layer.setStyle) layer.setStyle(orig); }, 2200);
+  }
+
+  focusTimer = setTimeout(() => {
+    if (focusMarker) { map.removeLayer(focusMarker); focusMarker = null; }
+  }, 4500);
 }
 
 export function focusFirstAvailable(names, options = {}) {

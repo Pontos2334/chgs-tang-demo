@@ -488,11 +488,45 @@ html, body, #app {
 .leaflet-tooltip.map-label.map-label-high { font-weight: 700; color: #5a0d0d; }
 .leaflet-tooltip.map-label::before { display: none; } /* 去掉默认指向小三角 */
 
+/* 搜索定位时的醒目脉冲标记 */
+.focus-marker { pointer-events: none; }
+.focus-marker-dot {
+  position: absolute; left: 50%; top: 50%;
+  width: 12px; height: 12px; margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: #ffd700;
+  border: 2px solid #5a0d0d;
+  box-shadow: 0 0 6px rgba(0,0,0,0.5);
+}
+.focus-marker-ring {
+  position: absolute; left: 50%; top: 50%;
+  width: 26px; height: 26px; margin: -13px 0 0 -13px;
+  border-radius: 50%;
+  border: 3px solid #ffd700;
+  animation: focus-pulse 1.4s ease-out infinite;
+}
+@keyframes focus-pulse {
+  0%   { transform: scale(0.5); opacity: 0.9; }
+  100% { transform: scale(2.2); opacity: 0; }
+}
+
 /* Leaflet popup 里的属性表 */
 .prop-table { font-size: 13px; border-collapse: collapse; }
 .prop-table td { padding: 2px 8px 2px 0; }
 .prop-table td:first-child { color: #888; }
 .popup-title { font-weight: 700; font-size: 15px; margin-bottom: 4px; }
+.popup-jump-btn {
+  margin-top: 8px;
+  width: 100%;
+  padding: 6px;
+  background: #5a0d0d;
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.popup-jump-btn:hover { background: #7a1f1f; }
 
 /* 编辑器弹出的属性表单（用 Leaflet popup 实现） */
 .editor-form { font-size: 13px; }
