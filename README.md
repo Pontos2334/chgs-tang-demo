@@ -2,11 +2,11 @@
 
 一个基于 Leaflet 的历史地图最小 demo：查看自先秦至清代（公元前 763 ~ 1911 年）县级政区点位、按年份切换、古今对照分屏、搜索地名、自由编辑标注。
 
-数据模型遵循 [CHGS（中国历史地理信息系统）](https://dataverse.harvard.edu/dataverse/chgis) 的思路（地点/政区 + 起止年份 + 今地）。仓库当前内置**真实 CHGIS V6 县级点数据**（约 10522 个全朝代政区点）；如需真实疆域边界，可从 CHGS 下载面数据后用脚本转换（见下）。
+数据模型遵循 [CHGS（中国历史地理信息系统）](https://dataverse.harvard.edu/dataverse/chgis) 的思路（地点/政区 + 起止年份 + 今地）。仓库当前内置**真实 CHGIS V6 县级点数据**（约 10522 个全朝代政区点）与按朝代懒加载的政区面；边疆政权/整体疆域面用 aourednik/historical-basemaps 的代表断面补充。
 
 ## 功能
 
-- **地图渲染**：高德底图 + 全朝代县级政区点位（县/州/羁縻州等按级别分级渲染）
+- **地图渲染**：高德底图 + 全朝代县级政区点位 + CHGS 政区面与 aourednik 代表疆域面（县/州/羁縻州等按级别分级渲染）
 - **时间轴切换**：拖动底部滑块（前 763 → 1911），不同年份的政区点随之显示或消失，侧栏显示所属朝代
 - **地名搜索**：按古地名或今名模糊搜索，点击定位高亮
 - **古今对照**：历史地名标注（古名）全图叠加在底图之上，与高德底图的今名共同对照；地图中央竖线可左右分屏对比「现代街道 ↔ 卫星影像」两种底图
@@ -25,7 +25,7 @@ npm run dev
 
 `src/data/tang.geojson` 当前为**真实 [CHGIS V6](https://chgis.fas.harvard.edu/) 县级时间序列点数据**：约 10522 个县级政区点位，覆盖公元前 763 年至 1911 年（先秦至清），含古名、今地、起止年份、政区类型、所属朝代。坐标为真实 WGS84 经纬度。由 `scripts/v6_cnty_pts_to_geojson.py` 生成。
 
-> 注：本份数据**只有点，无疆域面**（polygon）。如需真实的疆域/道边界，需另下载 CHGIS 面数据（文件名含 `plg`）。
+`public/regions/<era>.geojson` 为按朝代分文件的政区面，运行时懒加载，不打进 JS bundle。当前包含 CHGIS V6 府级面、CHGIS V4 省/政权面，以及 [aourednik/historical-basemaps](https://github.com/aourednik/historical-basemaps) 的全朝代边疆政权/整体疆域代表断面补充。aourednik 源数据是 WGS84 GeoJSON，但其 README 明确为 work in progress；这些面用于补足视觉语境，不等同逐年精确疆界。
 
 数据属性结构：
 
@@ -61,12 +61,21 @@ npm run dev
    ```
    脚本用 `X_COOR`/`Y_COOR` 列重建 WGS84 经纬度（原始 geometry 是西安80高斯带投影），按年份区间过滤（默认全量 -763~1911），映射列名，按 `start_year` 推断朝代，覆盖输出到 `src/data/tang.geojson`。
 
-### B. 其它 CHGS 数据集（如政区面）
+### B. CHGS 政区面
 
 ```bash
-python scripts/chgs_to_geojson.py path/to/your_downloaded_data.shp
+python scripts/chgs_polygon_to_geojson.py Prefecture_Bou.TAB Province_Bou.TAB Regime_Bou.TAB
 ```
-该脚本假设数据有 `NAME_PY`/`DYNASTY` 列且 geometry 已是经纬度；列名不符时编辑顶部 `FIELD_MAP`。
+`scripts/chgs_polygon_to_geojson.py` 支持 MapInfo `.TAB` 与 shapefile，可一次合并府/省/政权等多个级别表，并按朝代输出到 `public/regions/<era>.geojson`。
+
+### C. aourednik 边疆政权 / 整体疆域面
+
+```bash
+.venv/bin/python scripts/import_aourednik_regimes.py           # 跑配置里所有朝代
+.venv/bin/python scripts/import_aourednik_regimes.py --era 唐  # 只跑唐朝
+```
+
+该脚本按 `DYNASTY_CONFIG` 从 aourednik 下载 `world_YYYY.geojson` / `world_bcYYYY.geojson` 代表断面，提取配置中的 `NAME`，追加为 `kind=territory` 或 `kind=regime`。脚本幂等：重跑会先移除旧的 `properties.source == "aourednik"` features，再写入新结果。
 
 ## 技术栈
 
@@ -86,7 +95,10 @@ chgs-tang-demo/
 ├── README.md
 ├── scripts/
 │   ├── v6_cnty_pts_to_geojson.py  # CHGIS V6 县级点 → tang.geojson（当前数据来源）
-│   └── chgs_to_geojson.py         # 通用 CHGS Shapefile → tang.geojson 转换
+│   ├── chgs_polygon_to_geojson.py # CHGS/CASEarth 政区面 → public/regions/
+│   └── import_aourednik_regimes.py # aourednik 代表断面 → public/regions/
+├── public/
+│   └── regions/                 # 全朝代政区面（运行时懒加载）
 └── src/
     ├── main.js                 # 入口装配
     ├── map.js                  # 地图/底图/分屏/过滤/搜索/导出
@@ -100,5 +112,5 @@ chgs-tang-demo/
 
 ## 不在本 demo 范围
 
-- 精确历史疆域边界（当前为真实**点**数据，但无疆域**面**；面边界需另导入 CHGIS `plg` 数据）
+- 逐年精确、连续拼合的历史疆域边界（当前面数据包含真实 CHGS 政区面和 aourednik 代表断面，但不是谭图式完整连续边界）
 - 后端持久化（编辑结果仅前端导出 JSON 文件）
