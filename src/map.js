@@ -39,6 +39,7 @@ let currentYear = 741;
 // 避免取消勾选后拖动时间轴又把点/面加回。
 let pointsVisible = true;
 let regionsVisible = true;
+const placeFocusListeners = new Set();
 
 export function initMap() {
   map = L.map('map', { center: [36, 110], zoom: 4, zoomControl: true });
@@ -62,6 +63,7 @@ export function initMap() {
     onEachFeature: (f, layer) => {
       pointLayers.push(layer);
       layer.bindPopup(popupHtml(f.properties));
+      layer.on('click', () => notifyPlaceFocus(layer.feature.properties, { source: 'map' }));
     },
   }).addTo(map);
 
@@ -301,6 +303,7 @@ export async function ensureRegionsForEra(era) {
       onEachFeature: (f, layer) => {
         regionLayers.push(layer);
         layer.bindPopup(popupHtml(f.properties));
+        layer.on('click', () => notifyPlaceFocus(layer.feature.properties, { source: 'map' }));
         // 面名 hover 显示（非 permanent），避免与点治所常驻名重叠
         layer.bindTooltip(String(f.properties.name), { direction: 'center', className: 'map-label' });
       },
@@ -328,17 +331,58 @@ export function searchPlaces(query) {
     .slice(0, 12);
 }
 
+function visibleScore(layer, exactName) {
+  const p = layer.feature.properties;
+  let score = 0;
+  if (p.name === exactName) score += 100;
+  else if (String(p.name).includes(exactName)) score += 40;
+  if (p.start_year <= currentYear && currentYear <= p.end_year) score += 30;
+  if (map.hasLayer(layer)) score += 20;
+  if (!p.kind) score += 8;
+  return score;
+}
+
+function findBestLayerByName(name) {
+  const layers = [...pointLayers, ...regionLayers].filter((l) => {
+    const n = String(l.feature.properties.name || '');
+    return n === name || n.includes(name);
+  });
+  if (!layers.length) return null;
+  layers.sort((a, b) => visibleScore(b, name) - visibleScore(a, name));
+  return layers[0];
+}
+
 /** 定位并高亮某个地名 */
-export function focusPlace(name) {
-  const layer = [...pointLayers, ...regionLayers].find((l) => l.feature.properties.name === name);
+export function focusPlace(name, options = {}) {
+  const layer = findBestLayerByName(name);
   if (!layer) return;
   const latlng = layer.getLatLng ? layer.getLatLng() : layer.getBounds().getCenter();
-  map.flyTo(latlng, Math.max(map.getZoom(), 7), { duration: 0.6 });
+  map.flyTo(latlng, Math.max(map.getZoom(), options.zoom || 7), { duration: 0.6 });
   layer.openPopup();
+  notifyPlaceFocus(layer.feature.properties, { source: options.source || 'focus' });
   // 短暂高亮
   const orig = styleFor(layer.feature.properties);
   if (layer.setStyle) layer.setStyle({ color: '#ffd700', weight: 4 });
   setTimeout(() => { if (layer.setStyle) layer.setStyle(orig); }, 1500);
+}
+
+export function focusFirstAvailable(names, options = {}) {
+  for (const name of names.filter(Boolean)) {
+    const layer = findBestLayerByName(name);
+    if (!layer) continue;
+    focusPlace(layer.feature.properties.name, options);
+    return layer.feature.properties;
+  }
+  return null;
+}
+
+export function onPlaceFocus(listener) {
+  placeFocusListeners.add(listener);
+  return () => placeFocusListeners.delete(listener);
+}
+
+function notifyPlaceFocus(properties, meta = {}) {
+  for (const listener of placeFocusListeners) listener(properties, meta);
 }
 
 /** 编辑器：把用户新建的图层加入编辑层 */

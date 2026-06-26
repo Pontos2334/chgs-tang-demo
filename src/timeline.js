@@ -1,5 +1,6 @@
 import { applyYear, scheduleRegionsUpdate, flushRegions } from './map.js';
 import { setBasemapForEra } from './basemap.js';
+import { getAllEvents } from './learning.js';
 
 // 全朝代时间跨度。与 scripts/v6_cnty_pts_to_geojson.py 的 MIN_YEAR/MAX_YEAR 对齐。
 // 取数据真实范围 -763~1911（首尾不再取整，避免时间轴两端出现无数据空白误导用户）。
@@ -56,10 +57,12 @@ let playing = false;
 let playTimer = null;
 const PLAY_INTERVAL = 220; // ms
 const PLAY_STEP = 5;       // 每步推进年数
+const yearChangeListeners = new Set();
+let eventSelectHandler = null;
 
 /** 设置当前年份并刷新地图（点实时 / 面 debounce / 底图缓存）。模块级，被拖动、播放、
  *  键盘、输入框复用。仅更新 DOM 与图层，不触碰播放状态。 */
-function setYear(year) {
+export function setYear(year, options = {}) {
   current = Math.max(MIN_YEAR, Math.min(MAX_YEAR, Math.round(year)));
   const pct = ((current - MIN_YEAR) / (MAX_YEAR - MIN_YEAR)) * 100;
   if (handleEl) handleEl.style.left = `${pct}%`;
@@ -71,6 +74,29 @@ function setYear(year) {
   scheduleRegionsUpdate(current);
   // 切换历史栅格底图（basemap 内部按 url 缓存，同朝代 noop）。
   setBasemapForEra(eraFor(current));
+  if (!options.silent) notifyYearChange();
+}
+
+export function getCurrentYear() {
+  return current;
+}
+
+export function getCurrentEra() {
+  return eraFor(current);
+}
+
+export function onYearChange(listener) {
+  yearChangeListeners.add(listener);
+  return () => yearChangeListeners.delete(listener);
+}
+
+export function onTimelineEventSelect(listener) {
+  eventSelectHandler = listener;
+}
+
+function notifyYearChange() {
+  const payload = { year: current, era: eraFor(current) };
+  for (const listener of yearChangeListeners) listener(payload);
 }
 
 /** 停止播放并恢复按钮文案。 */
@@ -107,6 +133,17 @@ export function initTimeline() {
     dot.style.left = `${pct}%`;
     dot.title = `${formatYear(y)} · ${eraFor(y)}`;
     dot.dataset.year = y;
+    el.appendChild(dot);
+  });
+
+  getAllEvents().forEach((event) => {
+    const pct = ((event.year - MIN_YEAR) / (MAX_YEAR - MIN_YEAR)) * 100;
+    const dot = document.createElement('button');
+    dot.type = 'button';
+    dot.className = 'tl-event';
+    dot.style.left = `${pct}%`;
+    dot.title = `${formatYear(event.year)} · ${event.title}`;
+    dot.dataset.eventId = event.id;
     el.appendChild(dot);
   });
 
@@ -148,6 +185,11 @@ export function initTimeline() {
 
   // 点击节点直接跳转
   el.addEventListener('click', (e) => {
+    if (e.target.classList.contains('tl-event')) {
+      stopPlay();
+      if (eventSelectHandler) eventSelectHandler(e.target.dataset.eventId);
+      return;
+    }
     if (e.target.classList.contains('tl-node')) { stopPlay(); setYear(Number(e.target.dataset.year)); }
   });
 

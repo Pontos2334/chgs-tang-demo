@@ -31,7 +31,7 @@ const BASEMAP_FOR_DYNASTY = {
 let map;
 let currentBase = null;   // 当前激活的历史栅格底图 tileLayer
 let lastEra = null;       // 最近一次请求的朝代，便于总开关恢复
-let enabled = true;       // 总开关（受 sidebar checkbox 控制）
+let enabled = false;      // 总开关（受 sidebar checkbox 控制；默认与未勾选 UI 一致）
 
 export function initBasemap(mapInstance) {
   map = mapInstance;

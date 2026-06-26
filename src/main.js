@@ -3,13 +3,17 @@ import { initBasemap, setBasemapEnabled } from './basemap.js';
 import { initTimeline } from './timeline.js';
 import { initSearch } from './search.js';
 import { initEditor } from './editor.js';
+import { initLearningPanel } from './learningPanel.js';
+import { initLegend } from './legend.js';
 
 initMap();
 initBasemap(getMap());
 initTimeline();
+initLearningPanel();
 initSearch();
 initEditor();
 initLayerControl();
+initLegend();
 
 // 所有模块装配完成（含 tang.geojson 静态 import 求值）后移除首屏 loading 遮罩。
 document.getElementById('app-loading')?.remove();

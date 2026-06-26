@@ -1,0 +1,164 @@
+import { focusFirstAvailable, onPlaceFocus } from './map.js';
+import { setYear, getCurrentEra, getCurrentYear, onYearChange, onTimelineEventSelect } from './timeline.js';
+import {
+  findPlaceNote,
+  getEraSummary,
+  getEventById,
+  getEventFocus,
+  getEventsForEra,
+  getRelatedEvents,
+} from './learning.js';
+
+let panelEl;
+let titleEl;
+let bodyEl;
+let activeMode = 'era';
+
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[ch]);
+}
+
+function formatYear(year) {
+  return Number(year) < 0 ? `前 ${Math.abs(Number(year))} 年` : `${year} 年`;
+}
+
+function eventCard(event) {
+  return `
+    <button class="learn-event" type="button" data-event-id="${esc(event.id)}">
+      <span class="learn-event-year">${esc(formatYear(event.year))}</span>
+      <span class="learn-event-title">${esc(event.title)}</span>
+      <span class="learn-event-summary">${esc(event.summary)}</span>
+    </button>`;
+}
+
+function renderEra({ year = getCurrentYear(), era = getCurrentEra() } = {}) {
+  activeMode = 'era';
+  titleEl.textContent = `${era} · ${formatYear(year)}`;
+  const eraEvents = getEventsForEra(era);
+  bodyEl.innerHTML = `
+    <p class="learn-lead">${esc(getEraSummary(era))}</p>
+    <div class="learn-block">
+      <div class="learn-block-title">推荐专题</div>
+      ${eraEvents.length ? eraEvents.map(eventCard).join('') : '<p class="learn-muted">这个朝代暂未配置专题，可先用搜索查看地点沿革。</p>'}
+    </div>
+    <div class="learn-block">
+      <div class="learn-block-title">使用方式</div>
+      <p class="learn-muted">点击地图上的政区点或搜索地名，可查看地点沿革、相关事件和推荐年份。</p>
+    </div>`;
+}
+
+function renderTimeline(items) {
+  if (!items?.length) return '';
+  return `
+    <ol class="learn-timeline">
+      ${items.map((item) => `<li><button type="button" data-year="${esc(item.year)}">${esc(formatYear(item.year))}</button><span>${esc(item.text)}</span></li>`).join('')}
+    </ol>`;
+}
+
+function renderYearButtons(years) {
+  if (!years?.length) return '';
+  return `
+    <div class="learn-years">
+      ${years.map((year) => `<button type="button" data-year="${esc(year)}">${esc(formatYear(year))}</button>`).join('')}
+    </div>`;
+}
+
+function renderPlace(properties, explicitNote = null) {
+  const note = explicitNote || findPlaceNote(properties?.name) || findPlaceNote(properties?.modern_name);
+  activeMode = 'place';
+  titleEl.textContent = note?.title || properties?.name || '地点详情';
+  const relatedEvents = getRelatedEvents(note);
+  bodyEl.innerHTML = `
+    <div class="learn-facts">
+      ${properties?.name ? `<div><span>地图地名</span><strong>${esc(properties.name)}</strong></div>` : ''}
+      ${properties?.modern_name ? `<div><span>今地</span><strong>${esc(properties.modern_name)}</strong></div>` : ''}
+      ${properties?.start_year !== undefined ? `<div><span>起止</span><strong>${esc(properties.start_year)} – ${esc(properties.end_year)}</strong></div>` : ''}
+      ${properties?.type || properties?.kind ? `<div><span>类型</span><strong>${esc(properties.type || properties.kind)}</strong></div>` : ''}
+    </div>
+    ${note ? `<p class="learn-lead">${esc(note.summary)}</p>` : '<p class="learn-muted">这个地点还没有人工整理的学习卡片。可以继续查看地图属性，或把它加入学习数据。</p>'}
+    ${note ? `<div class="learn-block"><div class="learn-block-title">沿革线索</div>${renderTimeline(note.timeline)}</div>` : ''}
+    ${note ? `<div class="learn-block"><div class="learn-block-title">推荐查看年份</div>${renderYearButtons(note.suggestedYears)}</div>` : ''}
+    ${relatedEvents.length ? `<div class="learn-block"><div class="learn-block-title">相关专题</div>${relatedEvents.map(eventCard).join('')}</div>` : ''}`;
+}
+
+function renderEvent(event) {
+  if (!event) return;
+  activeMode = 'event';
+  titleEl.textContent = event.title;
+  bodyEl.innerHTML = `
+    <div class="learn-event-meta">${esc(formatYear(event.year))} · ${esc(event.era)} · ${event.tags.map(esc).join(' / ')}</div>
+    <p class="learn-lead">${esc(event.summary)}</p>
+    <div class="learn-block">
+      <div class="learn-block-title">相关地点</div>
+      <div class="learn-place-links">
+        ${event.locations.map((name) => `<button type="button" data-place="${esc(name)}">${esc(name)}</button>`).join('')}
+      </div>
+    </div>
+    <div class="learn-block">
+      <button class="learn-primary" type="button" data-event-focus="${esc(event.id)}">跳到地图查看</button>
+    </div>`;
+}
+
+export function showPlaceLearning(properties, note = null) {
+  renderPlace(properties, note);
+}
+
+export function showEventLearning(eventOrId) {
+  const event = typeof eventOrId === 'string' ? getEventById(eventOrId) : eventOrId;
+  renderEvent(event);
+}
+
+export function goToEvent(eventOrId) {
+  const event = typeof eventOrId === 'string' ? getEventById(eventOrId) : eventOrId;
+  const focus = getEventFocus(event);
+  if (!focus) return;
+  setYear(focus.year);
+  focusFirstAvailable([focus.name, ...(event.locations || [])], { zoom: focus.zoom, source: 'event' });
+  renderEvent(event);
+}
+
+export function initLearningPanel() {
+  panelEl = document.getElementById('learning-panel');
+  titleEl = document.getElementById('learning-title');
+  bodyEl = document.getElementById('learning-body');
+  if (!panelEl || !titleEl || !bodyEl) return;
+
+  onYearChange(({ year, era }) => {
+    if (activeMode === 'era') renderEra({ year, era });
+  });
+
+  onPlaceFocus((properties, meta) => {
+    if (meta.source === 'event') return;
+    renderPlace(properties);
+  });
+  onTimelineEventSelect((eventId) => goToEvent(eventId));
+
+  bodyEl.addEventListener('click', (event) => {
+    const target = event.target.closest('button');
+    if (!target) return;
+    const year = target.dataset.year;
+    if (year !== undefined) {
+      setYear(Number(year));
+      return;
+    }
+    const eventId = target.dataset.eventId || target.dataset.eventFocus;
+    if (eventId) {
+      if (target.dataset.eventFocus) goToEvent(eventId);
+      else renderEvent(getEventById(eventId));
+      return;
+    }
+    const place = target.dataset.place;
+    if (place) {
+      const hit = focusFirstAvailable([place], { source: 'learning' });
+      if (hit) renderPlace(hit);
+    }
+  });
+
+  renderEra();
+}

@@ -55,6 +55,12 @@
             <li><label><input type="checkbox" id="chk-regions" checked /> 疆域 / 政区面</label></li>
             <li><label><input type="checkbox" id="chk-points" checked /> 政区点</label></li>
           </ul>
+          <div id="histbase-hint" class="basemap-hint"></div>
+        </section>
+        <section>
+          <h3>图例 / 可信度</h3>
+          <ul id="legend-list" class="legend-list"></ul>
+          <p class="data-note">点数据覆盖相对完整；面数据按朝代覆盖不均，代表断面不等于逐年精确边界。</p>
         </section>
         <section>
           <h3>说明</h3>
@@ -69,6 +75,12 @@
       </aside>
 
       <div id="map"></div>
+      <aside id="learning-panel">
+        <div class="learning-head">
+          <h2 id="learning-title">学习面板</h2>
+        </div>
+        <div id="learning-body"></div>
+      </aside>
     </main>
 
     <footer id="timeline-bar">
