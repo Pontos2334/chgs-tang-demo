@@ -8,6 +8,7 @@ import {
   getEventsForEra,
   getRelatedEvents,
 } from './learning.js';
+import { mountNotesSection } from './notesPanel.js';
 
 let panelEl;
 let titleEl;
@@ -85,6 +86,7 @@ function renderPlace(properties, explicitNote = null) {
     ${note ? `<div class="learn-block"><div class="learn-block-title">沿革线索</div>${renderTimeline(note.timeline)}</div>` : ''}
     ${note ? `<div class="learn-block"><div class="learn-block-title">推荐查看年份</div>${renderYearButtons(note.suggestedYears)}</div>` : ''}
     ${relatedEvents.length ? `<div class="learn-block"><div class="learn-block-title">相关专题</div>${relatedEvents.map(eventCard).join('')}</div>` : ''}`;
+  mountNotesSection(bodyEl, properties); // 追加「我的笔记」区块（笔记 + 图片）
 }
 
 function renderEvent(event) {

@@ -529,15 +529,20 @@ html, body, #app {
 .popup-jump-btn:hover { background: #7a1f1f; }
 
 /* 编辑器弹出的属性表单（用 Leaflet popup 实现） */
-.editor-form { font-size: 13px; }
-.editor-form label { display: block; margin: 6px 0 2px; color: #555; }
+.editor-form { font-size: 13px; padding: 2px 2px 0; }
+.editor-form label { display: block; margin: 10px 0 4px; color: #555; font-weight: 600; }
 .editor-form input {
   width: 100%;
-  padding: 4px 6px;
+  padding: 6px 8px;
   border: 1px solid #ccc;
   border-radius: 4px;
   font-size: 13px;
+  box-sizing: border-box;
 }
+.editor-form .ef-row { display: flex; gap: 10px; }
+.editor-form .ef-cell { flex: 1; min-width: 0; }
+.editor-form .ef-cell input,
+.editor-form .ef-cell select { width: 100%; box-sizing: border-box; }
 .editor-form button {
   margin-top: 10px;
   width: 100%;
@@ -548,6 +553,79 @@ html, body, #app {
   border-radius: 4px;
   cursor: pointer;
 }
+.editor-form select {
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  font-size: 13px;
+  background: #fff;
+}
+
+/* 自定义点 popup 操作按钮区（编辑/删除/加笔记） */
+.popup-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.popup-actions button {
+  flex: 1;
+  padding: 5px;
+  font-size: 13px;
+  border: 1px solid #d8c4ad;
+  border-radius: 4px;
+  cursor: pointer;
+  background: #fff;
+  color: #7a1f1f;
+}
+.popup-edit-btn:hover { background: #fff7ed; }
+.popup-del-btn { color: #a33; border-color: #e3b9b9; }
+.popup-del-btn:hover { background: #fdeeee; }
+
+/* learning-panel 内「我的笔记」区块 */
+.notes-section { margin-top: 14px; }
+.notes-count { color: #8a7a66; font-weight: 400; font-size: 12px; }
+.notes-list { display: flex; flex-direction: column; gap: 8px; }
+.note-card {
+  border: 1px solid #e3d5bf;
+  border-left: 3px solid #7a1f1f;
+  border-radius: 5px;
+  padding: 8px 10px;
+  background: #fffdf9;
+}
+.note-title { font-weight: 700; font-size: 13px; color: #1f2933; }
+.note-sup { font-size: 11px; color: #8a7a66; margin-top: 2px; }
+.note-body { font-size: 12px; color: #3a3a3a; margin-top: 4px; line-height: 1.5; white-space: normal; word-break: break-word; }
+.note-images { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.note-img { position: relative; width: 64px; height: 64px; border: 1px solid #d8c4ad; border-radius: 4px; overflow: hidden; }
+.note-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.note-img-del {
+  position: absolute; top: 0; right: 0; width: 16px; height: 16px;
+  line-height: 14px; padding: 0; font-size: 12px; border: none; border-radius: 0 0 0 4px;
+  background: rgba(40,20,16,0.7); color: #fff; cursor: pointer;
+}
+.note-actions { display: flex; gap: 6px; margin-top: 6px; align-items: center; }
+.note-actions button, .note-upload {
+  font-size: 11px; padding: 2px 8px; border: 1px solid #d8c4ad;
+  border-radius: 4px; background: #fff; color: #7a1f1f; cursor: pointer;
+}
+.note-actions button:hover, .note-upload:hover { background: #fff7ed; }
+.notes-new summary { cursor: pointer; font-size: 12px; color: #7a1f1f; padding: 4px 0; }
+.note-form { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.note-form input, .note-form textarea {
+  width: 100%; border: 1px solid #ccc; border-radius: 4px; padding: 4px 6px;
+  font-size: 12px; font-family: inherit; box-sizing: border-box;
+}
+.note-form textarea { resize: vertical; min-height: 60px; }
+.nf-sup { display: flex; gap: 6px; align-items: center; font-size: 11px; color: #8a7a66; }
+.nf-sup input { width: 90px; }
+.nf-buttons { display: flex; gap: 6px; }
+.nf-buttons button {
+  flex: 1; padding: 5px; font-size: 12px; border: 1px solid #d8c4ad;
+  border-radius: 4px; cursor: pointer;
+}
+.nf-save { background: #7a1f1f; color: #fff; border-color: #7a1f1f; }
+.nf-cancel { background: #fff; color: #7a1f1f; }
 
 @media (max-width: 1100px) {
   #layout { grid-template-columns: 220px minmax(0, 1fr); }

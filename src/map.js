@@ -2,6 +2,8 @@ import L from 'leaflet';
 import 'leaflet-side-by-side';
 import tangData from './data/tang.geojson';
 import { setStatus, toast } from './status.js';
+import { customPoints } from './api.js';
+import { fingerprintOf } from './fingerprint.js';
 // 运行期才调用 setYear（用户点 popup 里的「跳转到存在时间」按钮时），
 // 故与 timeline.js 的循环 import 在求值期无副作用，安全。
 import { setYear as jumpToYear, getCurrentYear } from './timeline.js';
@@ -65,6 +67,8 @@ export function initMap() {
     pointToLayer: (f, ll) => L.circleMarker(ll, { ...styleFor(f.properties), radius: radiusFor(f.properties) }),
     onEachFeature: (f, layer) => {
       pointLayers.push(layer);
+      // 历史点无 id，运行时派生属性指纹供笔记关联（不改 tang.geojson 源数据）
+      layer.feature.properties._fingerprint = fingerprintOf(f);
       layer.bindPopup(popupHtml(f.properties));
       layer.on('click', () => notifyPlaceFocus(layer.feature.properties, { source: 'map' }));
     },
@@ -166,6 +170,50 @@ function popupHtml(p) {
       ${p.dynasty ? `<tr><td>朝代</td><td>${p.dynasty}</td></tr>` : ''}
       ${p.note ? `<tr><td valign="top">注</td><td>${p.note}</td></tr>` : ''}
     </table>`;
+}
+
+/** 自定义点 popup：属性表 + 编辑/删除按钮。每次打开重建（bindPopup 传函数），
+ *  以便事件监听绑定到最新 DOM。编辑/删除直接联动后端。 */
+function buildCustomPopup(p) {
+  const wrap = document.createElement('div');
+  wrap.innerHTML = popupHtml(p);
+  const bar = document.createElement('div');
+  bar.className = 'popup-actions';
+
+  const editBtn = document.createElement('button');
+  editBtn.className = 'popup-edit-btn';
+  editBtn.textContent = '编辑';
+  editBtn.addEventListener('click', async () => {
+    const layer = pointLayers.find((l) => l.feature?.properties?._id === p._id);
+    if (!layer) return;
+    const { openPointForm } = await import('./pointForm.js');
+    openPointForm({
+      map,
+      latlng: layer.getLatLng(),
+      initial: p,
+      onSubmit: async (props) => {
+        const feat = await customPoints.update(p._id, props);
+        removeCustomPoint(p._id);
+        addCustomPoint(feat);
+        toast('已更新');
+      },
+    });
+  });
+
+  const delBtn = document.createElement('button');
+  delBtn.className = 'popup-del-btn';
+  delBtn.textContent = '删除';
+  delBtn.addEventListener('click', async () => {
+    if (!confirm(`删除「${p.name}」及其所有笔记/图片？`)) return;
+    await customPoints.remove(p._id);
+    removeCustomPoint(p._id);
+    map.closePopup();
+    toast('已删除');
+  });
+
+  bar.append(editBtn, delBtn);
+  wrap.appendChild(bar);
+  return wrap;
 }
 
 /** 搜索定位 popup：在属性表下追加「跳转到存在时间」按钮。
@@ -439,6 +487,41 @@ function notifyPlaceFocus(properties, meta = {}) {
 /** 编辑器：把用户新建的图层加入编辑层 */
 export function addEditedLayer(layer) {
   editLayer.addLayer(layer);
+}
+
+/** 新增自定义点到 pointLayers（一等公民，自动参与时间过滤/搜索/渲染/标签）。
+ *  feature 由后端返回（含 _id）。 */
+export function addCustomPoint(feature) {
+  const [lng, lat] = feature.geometry.coordinates;
+  const p = feature.properties;
+  const layer = L.circleMarker(L.latLng(lat, lng), { ...styleFor(p), radius: radiusFor(p) });
+  layer.feature = feature;
+  layer.bindPopup(() => buildCustomPopup(layer.feature.properties));
+  layer.on('click', () => notifyPlaceFocus(layer.feature.properties, { source: 'map' }));
+  pointLayers.push(layer);
+  if (pointsVisible && p.start_year <= currentYear && currentYear <= p.end_year) layer.addTo(map);
+  scheduleLabelRefresh();
+  return layer;
+}
+
+/** 删除自定义点：从 pointLayers 移除并清出地图 */
+export function removeCustomPoint(id) {
+  const i = pointLayers.findIndex((l) => l.feature?.properties?._id === id);
+  if (i < 0) return;
+  const [layer] = pointLayers.splice(i, 1);
+  if (map.hasLayer(layer)) map.removeLayer(layer);
+  if (layer.getTooltip()) layer.unbindTooltip();
+}
+
+/** 启动时从后端加载全部自定义点（刷新不丢） */
+export async function loadCustomPoints() {
+  try {
+    const fc = await customPoints.list();
+    fc.features.forEach(addCustomPoint);
+    applyYear(currentYear);
+  } catch (e) {
+    console.warn('[custom] 加载自定义点失败:', e);
+  }
 }
 
 /** 导出当前全部数据（历史点 + 疆域面 + 用户新建）为 GeoJSON */

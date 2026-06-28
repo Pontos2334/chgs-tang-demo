@@ -11,15 +11,36 @@
 - **地名搜索**：按古地名或今名模糊搜索，点击定位高亮
 - **古今对照**：历史地名标注（古名）全图叠加在底图之上，与高德底图的今名共同对照；地图中央竖线可左右分屏对比「现代街道 ↔ 卫星影像」两种底图
 - **编辑标注**：右上角 Geoman 工具画点/面，填属性后可导出为 GeoJSON
+- **自定义点**：用编辑工具创建自己的政区点（古地名/今地/朝代/起止年/类型），作为一等公民参与时间过滤、搜索与渲染，**刷新不丢**（存后端 SQLite）
+- **笔记**：点击任意历史点或自定义点，在右侧学习面板为其添加笔记（标题/正文/补充时间），历史点通过属性指纹关联，不改动 CHGS 原始数据
+- **图片插入**：每条笔记下可上传图片，存本地文件系统、数据库索引引用，笔记删除时图片级联清理
 
 ## 快速开始
 
+### 开发模式（前后端分跑）
+
 ```bash
 cd chgs-tang-demo
+
+# 1. 后端（笔记/自定义点/图片 API，监听 3000）
+cd backend && npm install && cd ..
+node backend/server.js
+
+# 2. 前端（另开终端，Vite 监听 5173，/api 与 /uploads 经 proxy 转发到 3000）
 npm install
 npm run dev
-# 打开浏览器访问 Vite 提示的地址（默认 http://127.0.0.1:5173）
+# 打开 http://127.0.0.1:5173
 ```
+
+### 生产模式（单端口）
+
+```bash
+npm run build              # 前端构建到 dist/
+node backend/server.js     # 后端同时托管 dist/ + /uploads + /api，监听 3000
+# 打开 http://127.0.0.1:3000
+```
+
+数据保存在 `backend/data/app.db`（SQLite），图片落 `backend/uploads/`。
 
 ## 示例数据说明
 
@@ -84,6 +105,7 @@ python scripts/chgs_polygon_to_geojson.py Prefecture_Bou.TAB Province_Bou.TAB Re
 - [@geoman-io/leaflet-geoman](https://geoman.io/) — 编辑工具
 - [leaflet-side-by-side](https://github.com/digidem/leaflet-side-by-side) — 古今对照分屏
 - 高德栅格瓦片 — 现代底图（无需 key；如需天地图请自行替换 URL 并申请 key）
+- 后端：[Fastify](https://fastify.dev/) + Node 内置 `node:sqlite`（SQLite）+ `@fastify/multipart` / `@fastify/static` — 笔记/自定义点/图片 API（需 Node 22.5+，仓库用 Node 26）
 
 ## 目录结构
 
@@ -99,12 +121,21 @@ chgs-tang-demo/
 │   └── import_aourednik_regimes.py # aourednik 代表断面 → public/regions/
 ├── public/
 │   └── regions/                 # 全朝代政区面（运行时懒加载）
+├── backend/                     # 笔记/自定义点/图片 API（Fastify + node:sqlite）
+│   ├── server.js                # 入口：API + 静态托管 dist/ + uploads/
+│   ├── db.js                    # SQLite 连接 + schema 初始化
+│   ├── data/schema.sql          # custom_points / notes / images 三表
+│   └── routes/                  # custom-points / notes / images CRUD
 └── src/
     ├── main.js                 # 入口装配
-    ├── map.js                  # 地图/底图/分屏/过滤/搜索/导出
+    ├── map.js                  # 地图/底图/分屏/过滤/搜索/自定义点/导出
     ├── timeline.js             # 时间轴拖动控件
     ├── search.js               # 地名搜索
-    ├── editor.js               # Geoman 编辑 + 属性表单
+    ├── editor.js               # Geoman 编辑 → 创建自定义点
+    ├── pointForm.js            # 自定义点属性表单（创建/编辑共用）
+    ├── fingerprint.js          # 历史点属性指纹（关联笔记，零侵入源数据）
+    ├── notesPanel.js           # 笔记 + 图片 UI（挂 learning-panel）
+    ├── api.js                  # 后端 API client
     ├── styles.css
     └── data/
         └── tang.geojson        # 全朝代县级点数据（公元前763~1911，真实 CHGIS V6）
@@ -113,4 +144,4 @@ chgs-tang-demo/
 ## 不在本 demo 范围
 
 - 逐年精确、连续拼合的历史疆域边界（当前面数据包含真实 CHGS 政区面和 aourednik 代表断面，但不是谭图式完整连续边界）
-- 后端持久化（编辑结果仅前端导出 JSON 文件）
+- 多用户/鉴权（当前后端为单用户本地工具，无登录）；笔记正文为纯文本（非富文本）；图片不自动压缩/生成缩略图——这些是后续阶段可扩展项

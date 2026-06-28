@@ -1,4 +1,4 @@
-import { initMap, getMap, setPointsVisible, setRegionsVisible, setBasemapSide } from './map.js';
+import { initMap, getMap, setPointsVisible, setRegionsVisible, setBasemapSide, loadCustomPoints } from './map.js';
 import { initBasemap, setBasemapEnabled } from './basemap.js';
 import { initTimeline } from './timeline.js';
 import { initSearch } from './search.js';
@@ -14,6 +14,7 @@ initSearch();
 initEditor();
 initLayerControl();
 initLegend();
+loadCustomPoints(); // 从后端恢复自定义点（刷新不丢）
 
 // 所有模块装配完成（含 tang.geojson 静态 import 求值）后移除首屏 loading 遮罩。
 document.getElementById('app-loading')?.remove();
