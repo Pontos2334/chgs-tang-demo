@@ -8,8 +8,9 @@ import { showFigureTrajectory, clearFigureTrajectory } from './map.js';
 import { showFigureLearning } from './learningPanel.js';
 import { renderFigureGraph, destroyFigureGraph } from './figureGraph.js';
 import { toast } from './status.js';
+import { DYNASTIES, getCurrentEra } from './timeline.js';
 
-let input, results;
+let input, results, dynastySelect;
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => (
@@ -63,7 +64,19 @@ function renderResults(list) {
 export function initFigures() {
   input = document.getElementById('figure-search-input');
   results = document.getElementById('figure-search-results');
+  dynastySelect = document.getElementById('figure-dynasty');
   if (!input) return;
+
+  // 朝代下拉：(不限) + 14 朝代，默认跟随时间轴当前朝代
+  if (dynastySelect && !dynastySelect.options.length) {
+    const cur = getCurrentEra();
+    dynastySelect.add(new Option('全朝代', ''));
+    DYNASTIES.forEach((d) => dynastySelect.add(new Option(d.name, d.name)));
+    if ([...dynastySelect.options].some((o) => o.value === cur)) dynastySelect.value = cur;
+    // 切换朝代时，若搜索框已有内容则立即重搜
+    dynastySelect.addEventListener('change', () => { if (input.value.trim()) input.dispatchEvent(new Event('input')); });
+  }
+  const dynasty = () => dynastySelect?.value || '';
 
   let timer = null;
   input.addEventListener('input', () => {
@@ -72,7 +85,7 @@ export function initFigures() {
     if (!q) { renderResults([]); return; }
     timer = setTimeout(async () => {
       try {
-        const list = await figuresApi.search(q, '唐');
+        const list = await figuresApi.search(q, dynasty());
         renderResults(list);
       } catch { /* api.js 已 toast */ }
     }, 200);

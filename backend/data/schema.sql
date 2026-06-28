@@ -77,8 +77,10 @@ CREATE TABLE IF NOT EXISTS figures (
   intro         TEXT,                -- 简介
   created_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
-CREATE INDEX IF NOT EXISTS idx_figures_dynasty   ON figures(dynasty);
-CREATE INDEX IF NOT EXISTS idx_figures_name      ON figures(name);
+CREATE INDEX IF NOT EXISTS idx_figures_dynasty        ON figures(dynasty);
+CREATE INDEX IF NOT EXISTS idx_figures_name           ON figures(name);
+-- search 端点 ORDER BY index_year, name 走此复合索引，免临时 B 树排序（全库 60w+ 人物关键）
+CREATE INDEX IF NOT EXISTS idx_figures_dynasty_yr_name ON figures(dynasty, index_year, name);
 
 -- 人物地址（一生轨迹点）：一人多行，按 year 排序即为轨迹顺序
 CREATE TABLE IF NOT EXISTS figure_addresses (
@@ -106,3 +108,16 @@ CREATE TABLE IF NOT EXISTS figure_relations (
 );
 CREATE INDEX IF NOT EXISTS idx_figure_relations_from ON figure_relations(from_id);
 CREATE INDEX IF NOT EXISTS idx_figure_relations_to   ON figure_relations(to_id);
+
+-- 人物仕历（官职时间线）：scripts/import_cbdb_figures.py 也 CREATE IF NOT EXISTS 建此表。
+CREATE TABLE IF NOT EXISTS figure_offices (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  figure_id   INTEGER NOT NULL,
+  office_name TEXT,
+  first_year  INTEGER,
+  last_year   INTEGER,
+  notes       TEXT,
+  seq         INTEGER DEFAULT 0,
+  FOREIGN KEY (figure_id) REFERENCES figures(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_figure_offices_figure ON figure_offices(figure_id);

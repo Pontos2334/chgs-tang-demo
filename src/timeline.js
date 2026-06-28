@@ -11,7 +11,7 @@ const MAX_YEAR = 1911;
 // 最后一段清的 end=1912 以含 1911）。下一段 start = 上一段 end，无重叠无缝隙。
 // 【跨语言契约】必须与 Python 脚本 v6_cnty_pts_to_geojson.py 的 DYNASTY_BANDS 逐段一致。
 // 用于：eraFor(year) 返回某年所属朝代；时间轴上标注主要朝代分界点。
-const DYNASTIES = [
+export const DYNASTIES = [
   { start: -763, end: -221, name: '先秦' },
   { start: -221, end: -206, name: '秦' },
   { start: -206, end: 220, name: '汉' },

@@ -47,6 +47,11 @@ html, body {
 .fp-brand-sub { font-size: var(--fs-sm); opacity: 0.72; margin-left: 6px; font-weight: 400; }
 
 .fp-search-wrap { position: relative; flex: 0 0 340px; }
+#fp-dynasty.dynasty-select {
+  margin-bottom: 6px; padding: 6px var(--sp-3);
+  border-color: rgba(255,255,255,0.4); border-radius: var(--r-md);
+  background: rgba(255,255,255,0.96); font-size: var(--fs-md); font-family: inherit; color: var(--c-text);
+}
 #fp-search-input {
   width: 100%;
   box-sizing: border-box;

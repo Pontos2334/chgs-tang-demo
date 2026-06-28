@@ -13,6 +13,7 @@ import { toast } from './status.js';
 
 let searchInput, resultsEl, legendEl, graphWrap, graphEl, emptyEl, detailBodyEl;
 let layoutBtns;
+let dynastySelect;
 
 let currentData = null;        // 当前 {nodes,edges}，供布局切换/筛选复用
 let currentFocusId = null;     // 焦点人物 id
@@ -20,7 +21,12 @@ let selectedId = null;         // 当前选中（详情卡）节点 id
 let hiddenTypes = new Set();   // 图例隐藏的大类 key
 let layoutType = 'force';      // force | radial | dagre
 
-const DYNASTY = '唐';
+// 14 朝代名（与 src/timeline.js 的 DYNASTIES 逐字一致；本独立页不 import timeline 以免
+// 连带加载 map/basemap/learning 依赖）。仅用于朝代下拉筛选项。
+const DYNASTIES = [
+  '先秦', '秦', '汉', '三国', '晋', '南北朝', '隋', '唐', '五代', '北宋',
+  '南宋', '元', '明', '清',
+];
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => (
@@ -261,6 +267,7 @@ function renderResults(list) {
 export function initFiguresPage() {
   searchInput = document.getElementById('fp-search-input');
   resultsEl = document.getElementById('fp-results');
+  dynastySelect = document.getElementById('fp-dynasty');
   legendEl = document.getElementById('fp-legend');
   graphWrap = document.getElementById('fp-canvas-wrap');
   graphEl = document.getElementById('fp-graph');
@@ -268,6 +275,14 @@ export function initFiguresPage() {
   detailBodyEl = document.getElementById('fp-detail-body');
   layoutBtns = document.querySelectorAll('.fp-layout-btn');
   if (!searchInput || !graphEl) return;
+
+  // 朝代下拉：全朝代 + 14 朝代，默认全朝代（独立页无时间轴）
+  if (dynastySelect && !dynastySelect.options.length) {
+    dynastySelect.add(new Option('全朝代', ''));
+    DYNASTIES.forEach((name) => dynastySelect.add(new Option(name, name)));
+    dynastySelect.addEventListener('change', () => { if (searchInput.value.trim()) searchInput.dispatchEvent(new Event('input')); });
+  }
+  const dynasty = () => dynastySelect?.value || '';
 
   // 搜索（debounce 200ms）
   let timer = null;
@@ -277,7 +292,7 @@ export function initFiguresPage() {
     if (!q) { renderResults([]); return; }
     timer = setTimeout(async () => {
       try {
-        const list = await figuresApi.search(q, DYNASTY);
+        const list = await figuresApi.search(q, dynasty());
         renderResults(list);
       } catch { /* api.js 已 toast */ }
     }, 200);

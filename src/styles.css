@@ -756,6 +756,11 @@ html, body, #app {
 
 /* ============ 历史人物节点关系 ============ */
 .figure-search-wrap { position: relative; }
+.dynasty-select {
+  width: 100%; box-sizing: border-box; padding: 5px var(--sp-2); margin-bottom: 6px;
+  border: 1px solid #c9a98a; border-radius: var(--r-sm); background: #fff;
+  font-size: var(--fs-sm); font-family: inherit; color: var(--c-text);
+}
 #figure-search-input {
   width: 100%; box-sizing: border-box; padding: 6px var(--sp-2);
   border: 1px solid #c9a98a; border-radius: var(--r-sm); font-size: var(--fs-base); font-family: inherit;

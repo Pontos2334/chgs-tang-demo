@@ -13,6 +13,10 @@ backend/data/app.db
 backend/data/app.db-wal
 backend/data/app.db-shm
 backend/uploads/
+# CBDB 源数据库（scripts/fetch_cbdb.py 下载；几百 MB，不入库，按需重新下载）
+backend/data/cbdb_*.sqlite3
+backend/data/cbdb_*.json
+backend/data/cbdb_latest.zip
 
 # 缓存
 .vite/
