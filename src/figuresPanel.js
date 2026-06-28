@@ -1,0 +1,89 @@
+// 历史人物面板：侧栏人物搜索 + 与地图轨迹/G6 关系图联动。
+// 搜索框挂在 sidebar；选中人物后：
+//   1) 地图画一生轨迹（map.showFigureTrajectory）
+//   2) learning-panel 切到人物模式（showFigureLearning）+ 渲染 G6 关系图
+//   3) 点 G6 节点 → 切到该人物（递归 1~2）
+import { figures as figuresApi } from './api.js';
+import { showFigureTrajectory, clearFigureTrajectory } from './map.js';
+import { showFigureLearning } from './learningPanel.js';
+import { renderFigureGraph, destroyFigureGraph } from './figureGraph.js';
+import { toast } from './status.js';
+
+let input, results;
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+}
+
+/** 选中一个人物：拉详情+轨迹+关系，三处联动。 */
+async function selectFigure(id) {
+  try {
+    const [figure, addresses, rel] = await Promise.all([
+      figuresApi.get(id),
+      figuresApi.addresses(id),
+      figuresApi.relations(id),
+    ]);
+    const n = showFigureTrajectory(addresses, figure.name);
+    if (!n) toast('该人物暂无可定位的轨迹点');
+
+    const graphContainer = showFigureLearning(figure, rel.edges.length);
+    // G6 容器需要已挂载且有尺寸——下一帧渲染
+    requestAnimationFrame(() => {
+      renderFigureGraph(graphContainer, rel, id, (nextId) => selectFigure(nextId));
+    });
+    // 清除轨迹按钮
+    graphContainer?.parentElement.querySelector('#figure-clear-traj')
+      ?.addEventListener('click', clearFigureTrajectory);
+
+    if (input) input.value = figure.name;
+    if (results) results.style.display = 'none';
+  } catch (e) {
+    toast('加载人物失败');
+    console.warn('[figures]', e);
+  }
+}
+
+function renderResults(list) {
+  if (!results) return;
+  results.innerHTML = '';
+  if (!list.length) { results.style.display = 'none'; return; }
+  results.style.display = 'block';
+  list.forEach((f) => {
+    const li = document.createElement('li');
+    const fy = (y) => (y == null ? '' : (Number(y) < 0 ? `前${-y}` : `${y}`));
+    li.innerHTML = `<span class="res-badge">人</span><span class="res-name">${esc(f.name)}</span><span class="res-modern">${fy(f.index_year) || ''}${f.dynasty ? ' · ' + esc(f.dynasty) : ''}</span>`;
+    li.addEventListener('click', () => selectFigure(f.id));
+    results.appendChild(li);
+  });
+}
+
+export function initFigures() {
+  input = document.getElementById('figure-search-input');
+  results = document.getElementById('figure-search-results');
+  if (!input) return;
+
+  let timer = null;
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (!q) { renderResults([]); return; }
+    timer = setTimeout(async () => {
+      try {
+        const list = await figuresApi.search(q, '唐');
+        renderResults(list);
+      } catch { /* api.js 已 toast */ }
+    }, 200);
+  });
+  input.addEventListener('focus', () => { if (input.value) input.dispatchEvent(new Event('input')); });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.figure-search-wrap')) results.style.display = 'none';
+  });
+
+  // 离开页面/切换时清理轨迹与图（可选，防 G6 泄漏）
+  window.addEventListener('beforeunload', () => {
+    clearFigureTrajectory();
+    destroyFigureGraph();
+  });
+}

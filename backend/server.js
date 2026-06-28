@@ -12,6 +12,7 @@ import './db.js'; // 初始化 SQLite（副作用 import）
 import customPointsRoutes from './routes/custom-points.js';
 import notesRoutes from './routes/notes.js';
 import imagesRoutes from './routes/images.js';
+import figuresRoutes from './routes/figures.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 3000);
@@ -28,6 +29,7 @@ app.register(fastifyMultipart, {
 app.register(customPointsRoutes, { prefix: '/api' });
 app.register(notesRoutes, { prefix: '/api' });
 app.register(imagesRoutes, { prefix: '/api' });
+app.register(figuresRoutes, { prefix: '/api' });
 
 // 健康检查（阶段 0 打通代理用）
 app.get('/api/health', async () => ({ status: 'ok' }));

@@ -627,6 +627,28 @@ html, body, #app {
 .nf-save { background: #7a1f1f; color: #fff; border-color: #7a1f1f; }
 .nf-cancel { background: #fff; color: #7a1f1f; }
 
+/* ============ 历史人物节点关系 ============ */
+.figure-search-wrap { position: relative; }
+#figure-search-input {
+  width: 100%; box-sizing: border-box; padding: 6px 8px;
+  border: 1px solid #c9a98a; border-radius: 4px; font-size: 13px; font-family: inherit;
+}
+#figure-search-input:focus { outline: none; border-color: #7a1f1f; }
+
+/* 人物轨迹 marker popup */
+.traj-popup { min-width: 140px; font-size: 12px; }
+.traj-popup-seq { font-size: 11px; color: #7a1f1f; font-weight: 700; }
+.traj-popup-name { font-size: 13px; font-weight: 700; color: #1f2933; margin: 2px 0; }
+.traj-popup-addr { color: #334155; }
+.traj-popup-meta { color: #8a7a66; margin-top: 2px; }
+
+/* 关系图容器（learning-panel 内） */
+.figure-graph {
+  width: 100%; height: 300px;
+  border: 1px solid #e3d5bf; border-radius: 6px;
+  background: #fffdf9; overflow: hidden;
+}
+
 @media (max-width: 1100px) {
   #layout { grid-template-columns: 220px minmax(0, 1fr); }
   #learning-panel {

@@ -547,6 +547,62 @@ export function setRegionsVisible(on) { regionsVisible = on; applyRegions(curren
 
 export function getMap() { return map; }
 
+// ============ 历史人物一生轨迹视图 ============
+// 选中人物后，把其地址点按年份连成折线 + 序号 marker（出生→任职→…→终）。
+// 独立于 pointLayers（不参与时间过滤/搜索），切换人物时整体清空。
+let trajectoryLayer = null;
+
+/** 清空当前轨迹（切换人物/关闭时调用）。 */
+export function clearFigureTrajectory() {
+  if (trajectoryLayer) { map.removeLayer(trajectoryLayer); trajectoryLayer = null; }
+}
+
+/** 绘制人物轨迹。
+ *  addresses: [{ addr_name, lng, lat, addr_type, year, seq }]（后端已按 year/seq 排序）
+ *  name: 人物名（用于 marker title / popup）。
+ *  返回绘制的点数（0 表示无可绘坐标）。 */
+export function showFigureTrajectory(addresses, name = '') {
+  clearFigureTrajectory();
+  const pts = (addresses || []).filter((a) => Number.isFinite(a.lng) && Number.isFinite(a.lat));
+  if (!pts.length) return 0;
+
+  trajectoryLayer = L.layerGroup().addTo(map);
+  const latlngs = pts.map((a) => [a.lat, a.lng]);
+
+  // 折线：金棕色虚线，串起一生轨迹
+  L.polyline(latlngs, {
+    color: '#b45309',
+    weight: 2.5,
+    opacity: 0.85,
+    dashArray: '6 5',
+  }).addTo(trajectoryLayer);
+
+  // 序号 marker：出生=①…，含地址名/类型/年份 popup
+  pts.forEach((a, i) => {
+    const m = L.circleMarker([a.lat, a.lng], {
+      radius: 9,
+      color: '#7a1f1f',
+      weight: 2,
+      fillColor: i === 0 ? '#16a34a' : (i === pts.length - 1 ? '#7a1f1f' : '#f59e0b'),
+      fillOpacity: 0.95,
+    }).addTo(trajectoryLayer);
+    const yearStr = a.year != null ? (a.year < 0 ? `前${-a.year}年` : `${a.year}年`) : '—';
+    m.bindPopup(
+      `<div class="traj-popup">
+         <div class="traj-popup-seq">第 ${i + 1} / ${pts.length} 站</div>
+         <div class="traj-popup-name">${name}</div>
+         <div class="traj-popup-addr">${a.addr_name || ''}</div>
+         <div class="traj-popup-meta">${a.addr_type || ''} · ${yearStr}</div>
+       </div>`
+    );
+    m.bindTooltip(`${i + 1}. ${a.addr_name || ''}`, { direction: 'top' });
+  });
+
+  // 视野自适应到整条轨迹
+  map.fitBounds(L.latLngBounds(latlngs).pad(0.2), { maxZoom: 8 });
+  return pts.length;
+}
+
 /** 切换某一半屏的底图风格。side = 'left' | 'right'，style ∈ streets/satellite/terrain。
  *  左右各自独立，可任意组合对比（如「地势｜卫星」「街道｜地势」）。 */
 export function setBasemapSide(side, style) {

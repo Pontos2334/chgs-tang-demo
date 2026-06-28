@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概述
 
-基于 Leaflet 的中国历史地图 demo（全朝代，公元前 763 ~ 1911；无框架，Vite + 原生 JavaScript）。遵循 CHGS（中国历史地理信息系统）数据模型：每个地点/政区带 `name` / `modern_name` / `dynasty` / `start_year` / `end_year` / `type` 属性，核心交互是按年份过滤历史政区**点与面**。
+基于 Leaflet 的中国历史地图 demo（全朝代，公元前 763 ~ 1911；无框架，Vite + 原生 JavaScript）。遵循 CHGS（中国历史地理信息系统）数据模型：每个地点/政区带 `name` / `modern_name` / `dynasty` / `start_year` / `end_year` / `type` 属性，核心交互是按年份过滤历史政区**点与面**。另有**历史人物子系统**（数据来自 CBDB）：选中人物在地图画一生轨迹 + 侧栏 G6 关系图，把「空间/时间」与「人/关系」两个维度交叉。
 
 三层视觉，对应三类数据：
 - **政区点**（`src/data/tang.geojson`，真实 CHGIS V6 县级点，约 10522 个，静态 import）—— 可交互、可搜索、参与时间过滤。
@@ -63,9 +63,20 @@ python scripts/v6_cnty_pts_to_geojson.py path/to/v6_time_cnty_pts_gbk.shp --star
 .venv/bin/python scripts/import_aourednik_regimes.py --era 唐  # 只跑唐朝
 ```
 
+`scripts/import_cbdb_figures.py` —— 从 [CBDB 中国历代人物传记资料库](https://chinesecbdb.hsites.harvard.edu/) 的 SQLite 版（[cbdb-project/cbdb_sqlite](https://github.com/cbdb-project/cbdb_sqlite) → HuggingFace `cbdb/cbdb-sqlite` 的 `latest.zip`）导入**历史人物**子系统数据。直接读 CBDB 的 `.sqlite3`（非 CSV），按朝代（默认唐 `c_dy=6`）抽取：人物（`BIOG_MAIN`）、一生轨迹点（`BIOG_ADDR_DATA` JOIN `ADDR_CODES` 拿 `x_coord/y_coord` WGS84 坐标 + `BIOG_ADDR_CODES` 拿类型中文名）、一阶关系（`ASSOC_DATA` 社会关系 + `KIN_DATA` 亲属，类型来自 `ASSOC_CODES`/`KINSHIP_CODES`），写入 `backend/data/app.db` 的 `figures`/`figure_addresses`/`figure_relations` 三表。**幂等**：每次先删该朝代全部 `figures`（CASCADE 清地址/关系）再插。**关键**：流式扫描 `BIOG_ADDR_DATA`/`ASSOC_DATA`/`KIN_DATA` 后在 Python 里按 `pids` 集合过滤——不能用 `IN (...)`（5w+ 人物会让 `IN` 子句超 SQLite 32766 参数上限）。CBDB 列名注意（与 MySQL schema 不同）：人物生卒年是 `c_birthyear`/`c_deathyear`（**非** `c_birth_year`），坐标在 `ADDR_CODES.x_coord`/`y_coord`，码表中文名 `c_assoc_desc_chn`/`c_kinrel_chn`/`c_addr_desc_chn`；CBDB 用 `0` 表示缺年（脚本视作 NULL）。CBDB 数据为**繁体中文**。
+
+```bash
+# 先启动一次后端建库（node backend/server.js），再：
+python scripts/import_cbdb_figures.py --cbdb /path/to/cbdb_YYYYMMDD.sqlite3                 # 全唐
+python scripts/import_cbdb_figures.py --cbdb ... --dynasty 唐 --limit 2000                  # 限量测试
+python scripts/import_cbdb_figures.py --cbdb ... --no-kin                                   # 跳过庞大的 KIN 亲属表
+```
+
+`scripts/seed_tang_figures.py` —— 无 CBDB 数据时的唐朝诗人手工样本（8 人 + 轨迹 + 关系），验证功能用；幂等（按 name 删后重插）。
+
 ## 架构
 
-模块全部通过 `src/main.js` 顺序装配（`initMap → initBasemap → initTimeline → initSearch → initEditor → initLayerControl`），每个模块导出一个 `init*` 函数，运行时在浏览器里协作，无构建期依赖注入。
+模块全部通过 `src/main.js` 顺序装配（`initMap → initBasemap → initTimeline → initLearningPanel → initSearch → initEditor → initFigures → initLayerControl → initLegend → loadCustomPoints`），每个模块导出一个 `init*` 函数，运行时在浏览器里协作，无构建期依赖注入。
 
 `src/map.js` 是**中心枢纽**，持有 Leaflet `map` 实例和模块间共享状态，并向其他模块导出 API：
 - `applyYear(year)` — 按年份增删「点」到地图（`start_year ≤ year ≤ end_year`），每帧实时（拖动时调用）。**只管点的 layer 增删，不碰标签**（标签由 `refreshLabels` 独立维护，见下）。
@@ -75,6 +86,7 @@ python scripts/v6_cnty_pts_to_geojson.py path/to/v6_time_cnty_pts_gbk.shp --star
 - `setPointsVisible(on)` / `setRegionsVisible(on)` — 供 sidebar checkbox 开关图层
 - `setBasemapSide(side, style)` — 左/右半屏各自换「今底图」（`side`∈left/right，`style`∈streets/satellite/terrain），任意组合对比；复用 sideBySide 控件对应侧
 - `addEditedLayer(layer)` / `exportGeoJSON()` — 用户编辑标注的收集与导出（导出合并点+面+编辑层）
+- `showFigureTrajectory(addresses, name)` / `clearFigureTrajectory()` — 历史人物一生轨迹：把地址点按年份连成金棕虚线折线 + 序号 circleMarker（绿=起点/红=终点）放入独立 `trajectoryLayer`（**不进 `pointLayers`，不参与时间过滤/搜索**），`fitBounds` 自适应；切换人物前 `clearFigureTrajectory`。
 - `getMap()` — 获取 map 实例（editor/basemap 模块需用）
 
 **关键状态约定**：`map.js` 用 `pointLayers[]`（静态点）+ `regionLayers[]`（动态面）分别缓存子 layer 引用。`applyYear` 遍历两者，对引用做 `map.addLayer/removeLayer` + `map.hasLayer` 判定（不重建图层）。新增点 push 进 `pointLayers`，新增面 push 进 `regionLayers`，否则不参与过滤/搜索。
@@ -97,6 +109,8 @@ python scripts/v6_cnty_pts_to_geojson.py path/to/v6_time_cnty_pts_gbk.shp --star
 
 `editor.js` 用 Geoman 在 `pm:create` 后弹属性表单，把填写的属性写回 `layer.feature.properties`，这样 `layer.toGeoJSON()` 导出时能带上属性。
 
+**历史人物子系统**（`src/figuresPanel.js` + `src/figureGraph.js` + `backend/routes/figures.js`）—— 与地图/学习面板强联动的「人物+关系」维度。sidebar 有「历史人物」搜索框（`#figure-search-input`，debounce 200ms 调 `/api/figures?q=&dynasty=唐`）；选中人物时 `selectFigure(id)` 并发拉 `get/addresses/relations`，三处联动：①`map.showFigureTrajectory` 画一生轨迹；②`learningPanel.showFigureLearning(figure)` 切到 `activeMode='figure'`（与 era/place/event 并列，`onYearChange` 只在 era 模式重渲染，故拖时间轴不破坏人物视图）渲染人物卡 + `#figure-graph` 容器；③`requestAnimationFrame` 后 `renderFigureGraph` 把 `{nodes,edges}` 画进 G6。点 G6 节点 → 回调 `selectFigure` 递归切换（双向联动）。`figureGraph.js` 用 **G6 v5**：**务必给 Graph 构造器顶层传 `animation:false`** 关 force 布局的 rAF 动画循环（否则选中人物后持续 ~55ms 长任务卡顿数秒；放 layout 配置里的 `animated:false` 无效）。关系端点 `LIMIT 150` 防名人关系过多拖垮布局。CBDB 数据为繁体，关系类型上色靠 `TYPE_COLOR` 粗匹配（亲属/师承/交游/举荐），未命中走默认色。
+
 ## 数据约定
 
 `.geojson` 文件经 `vite.config.js` 中的自定义插件作为对象 import（开发期用 `node_modules/leaflet` 的相对路径 CSS）。**注意**：此插件会把 `.geojson` 内联打包——点数据（`src/data/tang.geojson`，~2.7MB）走静态 import 可接受；但**面数据顶点量大，必须放 `public/regions/` 运行时 fetch，不能放 `src/data/`**，否则爆体积。`public/` 是 vite 静态目录，不经打包。
@@ -104,6 +118,8 @@ python scripts/v6_cnty_pts_to_geojson.py path/to/v6_time_cnty_pts_gbk.shp --star
 政区**点**属性 `type` 来自 CHGS 原始中文值：`县`(最多)/`州`/`郡`/`羁縻州`/`城`/`赕`/`部`/`诏`/`国` 等，`map.js` 的 `styleFor`+`radiusFor` 按政区级别分级渲染（州郡>县，羁縻州虚线，边疆部族另色），同时兼容旧英文值 `capital`/`prefecture`/`region`。新增点 type 需同步更新 `styleFor` 和 `radiusFor`。
 
 疆域**面**用 `properties.kind` 区分语义（避免与点的 `type` 混淆）：`prefecture_polygon`（府州郡面，红棕半透明）/ `province`（省级面 方镇/行省/省/布政司/京師，极淡背景）/ `regime`（割据政权面，青绿虚线）/ `jimi`（羁縻面，紫色虚线）/ `territory`（疆域面，棕红虚线）。新增面 kind 需在 `styleFor` 顶部 `switch(p.kind)` 加分支。`popupHtml` 的 label 也按 kind 显示。
+
+**历史人物**（`backend/data/app.db` 的 `figures`/`figure_addresses`/`figure_relations` 三表，由 `import_cbdb_figures.py` 从 CBDB 导入）：人物 `dynasty` 字段同样受上述跨语言契约约束（导入写「唐」）。轨迹点 `figure_addresses` 自带 WGS84 经纬度（CBDB `ADDR_CODES` 原始坐标），**不与 CHGS 政区点做地理匹配**——直接落地图。关系 `figure_relations.relation_type` 为 CBDB 码表中文名（繁体），与点的 `type`/面的 `kind` 完全独立。
 
 坐标是真实 WGS84 经纬度。点数据只有点；面数据由 polygon 脚本重投影到 WGS84（CHGS 面可能是西安80高斯带）。
 

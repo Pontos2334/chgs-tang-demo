@@ -111,6 +111,35 @@ export function showPlaceLearning(properties, note = null) {
   renderPlace(properties, note);
 }
 
+/** 人物模式：渲染人物信息卡 + 关系图容器（容器返回给调用方塞 G6）。 */
+export function showFigureLearning(figure, relEdgeCount = 0) {
+  activeMode = 'figure';
+  titleEl.textContent = `${figure.name}`;
+  const fy = (y) => (y == null ? '' : (Number(y) < 0 ? `前${-y}` : `${y}`));
+  const life = (figure.birth_year != null || figure.death_year != null)
+    ? `${figure.birth_year != null ? fy(figure.birth_year) : '?'} – ${figure.death_year != null ? fy(figure.death_year) : '?'}`
+    : null;
+  bodyEl.innerHTML = `
+    <div class="learn-facts">
+      <div><span>人物</span><strong>${esc(figure.name)}</strong></div>
+      ${figure.dynasty ? `<div><span>朝代</span><strong>${esc(figure.dynasty)}</strong></div>` : ''}
+      ${life ? `<div><span>生卒</span><strong>${esc(life)}</strong></div>` : ''}
+      ${figure.index_year != null ? `<div><span>索引年</span><strong>${esc(fy(figure.index_year))}</strong></div>` : ''}
+    </div>
+    ${figure.intro ? `<p class="learn-lead">${esc(figure.intro)}</p>` : ''}
+    <div class="learn-block">
+      <div class="learn-block-title">一生轨迹</div>
+      <p class="learn-muted">选中人物的地址点已连成折线标在地图上（绿=起点，红=终点）。可在地图上点序号点查看详情。</p>
+      <button class="learn-primary" type="button" id="figure-clear-traj">清除轨迹</button>
+    </div>
+    <div class="learn-block">
+      <div class="learn-block-title">关系网络 <span class="notes-count">(${relEdgeCount} 条)</span></div>
+      <div id="figure-graph" class="figure-graph"></div>
+      <p class="learn-muted">节点=人物，边=关系（颜色：红=亲属，蓝=师承，绿=交游，紫=举荐）。点击节点切换该人物。</p>
+    </div>`;
+  return bodyEl.querySelector('#figure-graph');
+}
+
 export function showEventLearning(eventOrId) {
   const event = typeof eventOrId === 'string' ? getEventById(eventOrId) : eventOrId;
   renderEvent(event);

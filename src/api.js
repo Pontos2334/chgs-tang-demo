@@ -47,3 +47,11 @@ export const images = {
   },
   remove: (id) => req(`/api/images/${id}`, { method: 'DELETE' }),
 };
+
+// ---- 历史人物（CBDB 子集）----
+export const figures = {
+  search: (q, dynasty) => req(`/api/figures?q=${encodeURIComponent(q)}${dynasty ? `&dynasty=${encodeURIComponent(dynasty)}` : ''}`),
+  get: (id) => req(`/api/figures/${id}`),
+  addresses: (id) => req(`/api/figures/${id}/addresses`),
+  relations: (id) => req(`/api/figures/${id}/relations`),
+};

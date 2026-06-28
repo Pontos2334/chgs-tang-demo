@@ -14,6 +14,7 @@
 - **自定义点**：用编辑工具创建自己的政区点（古地名/今地/朝代/起止年/类型），作为一等公民参与时间过滤、搜索与渲染，**刷新不丢**（存后端 SQLite）
 - **笔记**：点击任意历史点或自定义点，在右侧学习面板为其添加笔记（标题/正文/补充时间），历史点通过属性指纹关联，不改动 CHGS 原始数据
 - **图片插入**：每条笔记下可上传图片，存本地文件系统、数据库索引引用，笔记删除时图片级联清理
+- **历史人物 + 关系网络**：搜索历史人物（李白/杜甫/白居易…），在地图上画出其**一生轨迹**（出生/游历/任职/卒地按年份连成折线），右侧面板用 G6 展开**一阶关系图**（亲属/师承/交游/赠诗…）。点关系图节点切换该人物。数据来自 [CBDB 中国历代人物传记资料库](https://chinesecbdb.hsites.harvard.edu/)，当前已导入全唐 57476 人 / 96k 关系
 
 ## 快速开始
 
@@ -98,12 +99,32 @@ python scripts/chgs_polygon_to_geojson.py Prefecture_Bou.TAB Province_Bou.TAB Re
 
 该脚本按 `DYNASTY_CONFIG` 从 aourednik 下载 `world_YYYY.geojson` / `world_bcYYYY.geojson` 代表断面，提取配置中的 `NAME`，追加为 `kind=territory` 或 `kind=regime`。脚本幂等：重跑会先移除旧的 `properties.source == "aourednik"` features，再写入新结果。
 
+### D. 历史人物数据（CBDB）
+
+人物/轨迹/关系数据来自 [CBDB 中国历代人物传记资料库](https://chinesecbdb.hsites.harvard.edu/) 的 SQLite 版（[cbdb-project/cbdb_sqlite](https://github.com/cbdb-project/cbdb_sqlite) → HuggingFace `cbdb/cbdb-sqlite` 的 `latest.zip`）。导入脚本直接读 CBDB 的 `.sqlite3`，按朝代（默认唐 `c_dy=6`）抽取人物、一生轨迹点（带 CBDB 自带 WGS84 坐标）、一阶关系（ASSOC 社会关系 + KIN 亲属）写入 `app.db` 的 `figures` 三表。
+
+```bash
+# 1. 下载 CBDB SQLite（约 550MB）
+curl -L -o cbdb.zip 'https://huggingface.co/datasets/cbdb/cbdb-sqlite/resolve/main/latest.zip'
+unzip cbdb.zip -d cbdb_db   # 得到 cbdb_YYYYMMDD.sqlite3
+
+# 2. 导入全唐（需先启动一次后端建库）
+python scripts/import_cbdb_figures.py --cbdb cbdb_db/cbdb_20260627.sqlite3
+python scripts/import_cbdb_figures.py --cbdb ... --dynasty 唐 --limit 2000   # 限量测试
+python scripts/import_cbdb_figures.py --cbdb ... --no-kin                    # 跳过庞大的亲属表
+```
+
+脚本**幂等**：每次先删该朝代全部 `figures`（CASCADE 清地址/关系）再插入；流式扫描关联表按 `pids` 集合 Python 过滤（避免 `IN` 子句超 SQLite 32766 参数上限）。注意 CBDB 数据为**繁体中文**（長安/籍貫/贈詩文），人名多为简繁同形可正常搜。
+
+无 CBDB 数据时可用 `python scripts/seed_tang_figures.py` 灌入 8 位唐朝诗人的手工样本验证功能。
+
 ## 技术栈
 
 - Vite + 原生 JavaScript（无框架）
 - [Leaflet](https://leafletjs.com/) — 地图核心
 - [@geoman-io/leaflet-geoman](https://geoman.io/) — 编辑工具
 - [leaflet-side-by-side](https://github.com/digidem/leaflet-side-by-side) — 古今对照分屏
+- [@antv/g6](https://g6.antv.antgroup.com/) — 历史人物关系网络图
 - 高德栅格瓦片 — 现代底图（无需 key；如需天地图请自行替换 URL 并申请 key）
 - 后端：[Fastify](https://fastify.dev/) + Node 内置 `node:sqlite`（SQLite）+ `@fastify/multipart` / `@fastify/static` — 笔记/自定义点/图片 API（需 Node 22.5+，仓库用 Node 26）
 
@@ -118,14 +139,16 @@ chgs-tang-demo/
 ├── scripts/
 │   ├── v6_cnty_pts_to_geojson.py  # CHGIS V6 县级点 → tang.geojson（当前数据来源）
 │   ├── chgs_polygon_to_geojson.py # CHGS/CASEarth 政区面 → public/regions/
-│   └── import_aourednik_regimes.py # aourednik 代表断面 → public/regions/
+│   ├── import_aourednik_regimes.py # aourednik 代表断面 → public/regions/
+│   ├── import_cbdb_figures.py     # CBDB SQLite → figures 三表（人物/轨迹/关系）
+│   └── seed_tang_figures.py       # 唐朝诗人手工样本（验证用）
 ├── public/
 │   └── regions/                 # 全朝代政区面（运行时懒加载）
 ├── backend/                     # 笔记/自定义点/图片 API（Fastify + node:sqlite）
 │   ├── server.js                # 入口：API + 静态托管 dist/ + uploads/
 │   ├── db.js                    # SQLite 连接 + schema 初始化
-│   ├── data/schema.sql          # custom_points / notes / images 三表
-│   └── routes/                  # custom-points / notes / images CRUD
+│   ├── data/schema.sql          # custom_points / notes / images / figures 四组表
+│   └── routes/                  # custom-points / notes / images / figures CRUD
 └── src/
     ├── main.js                 # 入口装配
     ├── map.js                  # 地图/底图/分屏/过滤/搜索/自定义点/导出
@@ -135,6 +158,8 @@ chgs-tang-demo/
     ├── pointForm.js            # 自定义点属性表单（创建/编辑共用）
     ├── fingerprint.js          # 历史点属性指纹（关联笔记，零侵入源数据）
     ├── notesPanel.js           # 笔记 + 图片 UI（挂 learning-panel）
+    ├── figuresPanel.js         # 历史人物搜索 + 轨迹/关系图编排
+    ├── figureGraph.js          # G6 关系网络图封装
     ├── api.js                  # 后端 API client
     ├── styles.css
     └── data/

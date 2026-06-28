@@ -58,3 +58,51 @@ CREATE TABLE IF NOT EXISTS images (
 );
 CREATE INDEX IF NOT EXISTS idx_images_note_id         ON images(note_id);
 CREATE INDEX IF NOT EXISTS idx_images_custom_point_id ON images(custom_point_id);
+
+-- ============ 历史人物节点关系系统（CBDB 子集）============
+-- 人物、人物↔地址（一生轨迹点）、人物↔人物关系（关系图边）。
+-- 数据源：CBDB 中国历代人物传记资料库（scripts/import_cbdb_figures.py 导入）。
+-- 轨迹点自带经纬度（CBDB ADDRESSES 的 x/y），无需匹配 CHGS 点即可落地图。
+
+-- 人物
+CREATE TABLE IF NOT EXISTS figures (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  cbdb_pid      INTEGER UNIQUE,       -- CBDB c_personid；本地 seed 可空
+  name          TEXT NOT NULL,
+  pinyin        TEXT,                 -- 检索用（CBDB 拼音或自填）
+  birth_year    INTEGER,
+  death_year    INTEGER,
+  index_year    INTEGER,             -- CBDB 索引年（活动代表年，轨迹/关系排序用）
+  dynasty       TEXT,                -- 须为 14 朝代之一（唐）
+  intro         TEXT,                -- 简介
+  created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_figures_dynasty   ON figures(dynasty);
+CREATE INDEX IF NOT EXISTS idx_figures_name      ON figures(name);
+
+-- 人物地址（一生轨迹点）：一人多行，按 year 排序即为轨迹顺序
+CREATE TABLE IF NOT EXISTS figure_addresses (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  figure_id   INTEGER NOT NULL,
+  addr_name   TEXT NOT NULL,         -- CBDB 地址中文名
+  lng         REAL NOT NULL,         -- 经度（GeoJSON 顺序 [lng,lat]）
+  lat         REAL NOT NULL,
+  addr_type   TEXT,                  -- 类型中文名：籍贯/任职/活动/流放/卒地…
+  year        INTEGER,               -- 该地址关联年份（可空）
+  seq         INTEGER DEFAULT 0,    -- 显式排序号（年份缺失时兜底）
+  FOREIGN KEY (figure_id) REFERENCES figures(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_figure_addresses_figure ON figure_addresses(figure_id);
+
+-- 人物关系（关系图边）：from→to，relation_type 为中文名（师承/父子/交游/举荐…）
+CREATE TABLE IF NOT EXISTS figure_relations (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  from_id        INTEGER NOT NULL,
+  to_id          INTEGER NOT NULL,
+  relation_type  TEXT,               -- 关系类型中文名（CBDB ASSOC_CODES）
+  year           INTEGER,            -- 关系发生年（可空）
+  FOREIGN KEY (from_id) REFERENCES figures(id) ON DELETE CASCADE,
+  FOREIGN KEY (to_id)   REFERENCES figures(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_figure_relations_from ON figure_relations(from_id);
+CREATE INDEX IF NOT EXISTS idx_figure_relations_to   ON figure_relations(to_id);

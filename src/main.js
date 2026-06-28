@@ -5,6 +5,7 @@ import { initSearch } from './search.js';
 import { initEditor } from './editor.js';
 import { initLearningPanel } from './learningPanel.js';
 import { initLegend } from './legend.js';
+import { initFigures } from './figuresPanel.js';
 
 initMap();
 initBasemap(getMap());
@@ -12,6 +13,7 @@ initTimeline();
 initLearningPanel();
 initSearch();
 initEditor();
+initFigures();
 initLayerControl();
 initLegend();
 loadCustomPoints(); // 从后端恢复自定义点（刷新不丢）

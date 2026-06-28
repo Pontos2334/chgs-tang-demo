@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@antv/g6": "^5.1.1",
     "@geoman-io/leaflet-geoman-free": "^2.18.3",
     "leaflet": "^1.9.4",
     "leaflet-side-by-side": "^2.2.0"
