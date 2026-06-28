@@ -1,0 +1,324 @@
+// 人物网络图谱独立页控制器。
+// 与地图页的 figuresPanel.js 共用后端 API 与 figureGraph 渲染，但本页无地图：
+//   搜索 → 选中人物 → 大画布渲染关系网 + 图例(关系类型筛选) + 节点详情侧栏 + 布局切换。
+//   URL ?id=<id> 启动即展开该人物（地图页 sidebar「打开全屏网络」按钮跳转而来）。
+import { figures as figuresApi } from './api.js';
+import {
+  renderFigureGraph,
+  destroyFigureGraph,
+  getRelationCategories,
+  categoryOf,
+} from './figureGraph.js';
+import { toast } from './status.js';
+
+let searchInput, resultsEl, legendEl, graphWrap, graphEl, emptyEl, detailBodyEl;
+let layoutBtns;
+
+let currentData = null;        // 当前 {nodes,edges}，供布局切换/筛选复用
+let currentFocusId = null;     // 焦点人物 id
+let selectedId = null;         // 当前选中（详情卡）节点 id
+let hiddenTypes = new Set();   // 图例隐藏的大类 key
+let layoutType = 'force';      // force | radial | dagre
+
+const DYNASTY = '唐';
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+}
+
+function fy(y) {
+  return y == null ? '' : (Number(y) < 0 ? `前${-y}` : `${y}`);
+}
+
+/** 把当前 currentData + 状态（布局/筛选/选中）渲染进 G6 画布。 */
+function renderGraph() {
+  if (!currentData || !currentData.nodes?.length) return;
+  emptyEl.style.display = 'none';
+  renderFigureGraph(
+    graphEl,
+    currentData,
+    currentFocusId,
+    null, // onNodeClick 不用：本页点节点只看详情，不切换人物
+    {
+      layout: layoutType,
+      hiddenTypes,
+      selectedId,
+      onNodeSelect: (id) => onNodeSelect(id),
+    },
+  );
+}
+
+/** 点击节点：拉详情+活动地填右侧栏 + 设为选中高亮 + 重渲染（更新节点视觉）。
+ *  不拉 relations（点节点要快）；邻居关系从当前已加载网络提取。 */
+async function onNodeSelect(id) {
+  if (id === selectedId) return;
+  selectedId = id;
+  try {
+    const [figure, addresses, offices] = await Promise.all([
+      figuresApi.get(id),
+      figuresApi.addresses(id),
+      figuresApi.offices(id),
+    ]);
+    renderDetail(figure, addresses, offices, extractNeighbors(id));
+  } catch (e) {
+    toast('加载人物详情失败');
+    console.warn('[figuresPage]', e);
+  }
+  renderGraph();
+}
+
+/** 从当前网络数据里提取与 figureId 直接相连的邻居，按关系大类分组。
+ *  返回 { catKey: [{type, name}, ...] }。零额外请求。 */
+function extractNeighbors(figureId) {
+  const nodes = currentData?.nodes || [];
+  const edges = currentData?.edges || [];
+  const nameById = new Map(nodes.map((n) => [n.id, n.name]));
+  const groups = {};
+  for (const e of edges) {
+    let otherId = null;
+    if (e.from === figureId) otherId = e.to;
+    else if (e.to === figureId) otherId = e.from;
+    if (otherId == null) continue;
+    const cat = categoryOf(e.type);
+    (groups[cat.key] = groups[cat.key] || []).push({
+      type: e.type || '关系',
+      name: nameById.get(otherId) || `#${otherId}`,
+    });
+  }
+  return groups;
+}
+
+// 地址按类型分类：籍贯 / 卒地 / 活动。addr_type 是 CBDB 繁体（籍貫(基本地址)/死所/葬地…），用关键词包含匹配。
+const ADDR_ORIGIN_KW = ['籍貫', '籍贯', '祖籍', '出生地', '卜居', '落籍', '本族'];
+const ADDR_DEATH_KW = ['死所', '葬地'];
+function classifyAddr(t) {
+  if (!t) return 'activity';
+  if (ADDR_ORIGIN_KW.some((k) => t.includes(k))) return 'origin';
+  if (ADDR_DEATH_KW.some((k) => t.includes(k))) return 'death';
+  return 'activity';
+}
+
+/** 地点分区：按 籍贯 / 活动·任所 / 卒地 三组渲染（每组前 6 条）。 */
+function addrGroupedHtml(addresses) {
+  if (!addresses || !addresses.length) return '';
+  const groups = { origin: [], activity: [], death: [] };
+  for (const a of addresses) groups[classifyAddr(a.addr_type)].push(a);
+  const titles = { origin: '籍贯', activity: '活动 / 任所', death: '卒地' };
+  const order = ['origin', 'activity', 'death'];
+  const html = order
+    .filter((k) => groups[k].length)
+    .map((k) => {
+      const list = groups[k];
+      const shown = list.slice(0, 6);
+      const more = list.length - shown.length;
+      return `<div class="fp-addr-group">
+          <div class="fp-addr-gtitle">${titles[k]} <span class="fp-addr-gcount">${list.length}</span></div>
+          <ul class="fp-addr-list">${shown.map((a) => `
+            <li><span class="fp-addr-name">${esc(a.addr_name)}</span>
+                ${a.year != null ? `<span class="fp-addr-year">${esc(fy(a.year))}</span>` : ''}
+            </li>`).join('')}</ul>
+          ${more > 0 ? `<div class="fp-addr-more">+${more} 条</div>` : ''}
+        </div>`;
+    }).join('');
+  return `<div class="fp-card-sec"><div class="fp-card-sec-title">地点 <span class="fp-card-sec-count">${addresses.length}</span></div>${html}</div>`;
+}
+
+/** 仕历分区：官职 + 起止年（+ notes 截断）。 */
+function officesHtml(offices) {
+  if (!offices || !offices.length) return '';
+  return `<div class="fp-card-sec">
+      <div class="fp-card-sec-title">仕历 <span class="fp-card-sec-count">${offices.length}</span></div>
+      <ul class="fp-office-list">${offices.map((o) => {
+        const yr = (o.first_year != null || o.last_year != null)
+          ? `${o.first_year != null ? fy(o.first_year) : '?'}${o.last_year != null && o.last_year !== o.first_year ? '–' + fy(o.last_year) : ''}`
+          : '';
+        const notes = o.notes ? o.notes.slice(0, 80) : '';
+        return `<li>
+            <div class="fp-office-row"><span class="fp-office-name">${esc(o.office_name)}</span>${yr ? `<span class="fp-office-year">${esc(yr)}</span>` : ''}</div>
+            ${notes ? `<div class="fp-office-notes">${esc(notes)}${o.notes.length > 80 ? '…' : ''}</div>` : ''}
+          </li>`;
+      }).join('')}</ul>
+    </div>`;
+}
+
+/** 渲染右侧详情卡：基础信息 + 地点(分组) + 仕历 + 当前网络关系分组。 */
+function renderDetail(figure, addresses, offices, neighbors) {
+  const life = (figure.birth_year != null || figure.death_year != null)
+    ? `${figure.birth_year != null ? fy(figure.birth_year) : '?'} – ${figure.death_year != null ? fy(figure.death_year) : '?'}`
+    : null;
+
+  // 当前网络中的关系（按大类分组，每类最多 6 条）
+  const cats = getRelationCategories();
+  const groupsHtml = cats
+    .filter((c) => neighbors[c.key] && neighbors[c.key].length)
+    .map((c) => {
+      const list = neighbors[c.key];
+      const shown = list.slice(0, 6);
+      const more = list.length - shown.length;
+      return `<div class="fp-rel-group">
+          <div class="fp-rel-cat"><i class="fp-rel-dot" style="background:${c.color}"></i>${esc(c.label)}<span class="fp-rel-cat-n">${list.length}</span></div>
+          <div class="fp-rel-items">${shown.map((it) => `<span class="fp-rel-item">${esc(it.type)}→${esc(it.name)}</span>`).join('')}${more > 0 ? `<span class="fp-rel-more">+${more}</span>` : ''}</div>
+        </div>`;
+    }).join('');
+  const relHtml = groupsHtml
+    ? `<div class="fp-card-sec"><div class="fp-card-sec-title">当前网络中的关系</div>${groupsHtml}</div>`
+    : '<p class="fp-hint">该人物在当前网络中没有连线。</p>';
+
+  const isFocus = figure.id === currentFocusId;
+  detailBodyEl.innerHTML = `
+    <div class="fp-card-facts">
+      <div class="k">人物</div><div class="v">${esc(figure.name)}</div>
+      ${figure.dynasty ? `<div class="k">朝代</div><div class="v">${esc(figure.dynasty)}</div>` : ''}
+      ${life ? `<div class="k">生卒</div><div class="v">${esc(life)}</div>` : ''}
+      ${figure.gender ? `<div class="k">性别</div><div class="v">${esc(figure.gender)}</div>` : ''}
+      ${figure.entry ? `<div class="k">入仕</div><div class="v">${esc(figure.entry)}${figure.entry_year != null ? ` · ${esc(fy(figure.entry_year))}` : ''}</div>` : ''}
+      ${figure.cbdb_pid != null ? `<div class="k">CBDB</div><div class="v">${esc(figure.cbdb_pid)}</div>` : ''}
+    </div>
+    ${figure.intro ? `<div class="fp-card-intro">${esc(figure.intro)}</div>` : ''}
+    ${addrGroupedHtml(addresses)}
+    ${officesHtml(offices)}
+    ${relHtml}
+    ${!isFocus
+      ? `<button class="fp-focus-btn" type="button" data-focus="${esc(figure.id)}">以此人为中心重绘网络</button>`
+      : `<p class="fp-hint">这是当前网络的中心人物。</p>`}`;
+}
+
+/** 图例：聚合当前 edges 到 5+1 大类，渲染勾选项 + 数量。 */
+function renderLegend() {
+  const cats = getRelationCategories();
+  const counts = {};
+  for (const e of (currentData?.edges || [])) {
+    const c = categoryOf(e.type);
+    counts[c.key] = (counts[c.key] || 0) + 1;
+  }
+  legendEl.innerHTML = '';
+  cats.forEach((cat) => {
+    const n = counts[cat.key] || 0;
+    if (n === 0 && cat.key === 'other') return; // 无「其他」边则不显示该行
+    const li = document.createElement('li');
+    const off = hiddenTypes.has(cat.key);
+    li.className = off ? 'is-off' : '';
+    li.dataset.cat = cat.key;
+    li.innerHTML = `
+      <span class="lg-swatch" style="background:${cat.color}"></span>
+      <span class="lg-label">${esc(cat.label)}</span>
+      <span class="lg-count">${n}</span>`;
+    li.addEventListener('click', () => {
+      if (hiddenTypes.has(cat.key)) hiddenTypes.delete(cat.key);
+      else hiddenTypes.add(cat.key);
+      renderLegend();
+      renderGraph();
+    });
+    legendEl.appendChild(li);
+  });
+}
+
+/** 选中一个人物：拉详情+关系+活动地，渲染图例/详情/图。 */
+async function selectFigure(id) {
+  try {
+    const [figure, rel, addresses, offices] = await Promise.all([
+      figuresApi.get(id),
+      figuresApi.relations(id),
+      figuresApi.addresses(id),
+      figuresApi.offices(id),
+    ]);
+    currentData = rel || { nodes: [], edges: [] };
+    currentFocusId = id;
+    selectedId = id;
+    renderLegend();
+    renderDetail(figure, addresses, offices, extractNeighbors(id));
+    if (!currentData.nodes?.length) {
+      emptyEl.style.display = 'flex';
+      emptyEl.querySelector('.fp-empty-title').textContent = `${figure.name} 暂无关系数据`;
+      destroyFigureGraph();
+      return;
+    }
+    renderGraph();
+    // 同步搜索框文案
+    if (searchInput) searchInput.value = figure.name;
+    if (resultsEl) resultsEl.style.display = 'none';
+  } catch (e) {
+    toast('加载人物失败');
+    console.warn('[figuresPage]', e);
+  }
+}
+
+function renderResults(list) {
+  if (!resultsEl) return;
+  resultsEl.innerHTML = '';
+  if (!list.length) { resultsEl.style.display = 'none'; return; }
+  resultsEl.style.display = 'block';
+  list.forEach((f) => {
+    const li = document.createElement('li');
+    li.innerHTML = `<span class="res-badge">人</span><span class="res-name">${esc(f.name)}</span><span class="res-modern">${fy(f.index_year) || ''}${f.dynasty ? ' · ' + esc(f.dynasty) : ''}</span>`;
+    li.addEventListener('click', () => selectFigure(f.id));
+    resultsEl.appendChild(li);
+  });
+}
+
+export function initFiguresPage() {
+  searchInput = document.getElementById('fp-search-input');
+  resultsEl = document.getElementById('fp-results');
+  legendEl = document.getElementById('fp-legend');
+  graphWrap = document.getElementById('fp-canvas-wrap');
+  graphEl = document.getElementById('fp-graph');
+  emptyEl = document.getElementById('fp-empty');
+  detailBodyEl = document.getElementById('fp-detail-body');
+  layoutBtns = document.querySelectorAll('.fp-layout-btn');
+  if (!searchInput || !graphEl) return;
+
+  // 搜索（debounce 200ms）
+  let timer = null;
+  searchInput.addEventListener('input', () => {
+    clearTimeout(timer);
+    const q = searchInput.value.trim();
+    if (!q) { renderResults([]); return; }
+    timer = setTimeout(async () => {
+      try {
+        const list = await figuresApi.search(q, DYNASTY);
+        renderResults(list);
+      } catch { /* api.js 已 toast */ }
+    }, 200);
+  });
+  searchInput.addEventListener('focus', () => { if (searchInput.value) searchInput.dispatchEvent(new Event('input')); });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.fp-search-wrap')) resultsEl.style.display = 'none';
+  });
+
+  // 布局切换
+  layoutBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      layoutType = btn.dataset.layout;
+      layoutBtns.forEach((b) => b.classList.toggle('is-active', b === btn));
+      renderGraph();
+    });
+  });
+
+  // 详情卡事件委托（「以此人为中心重绘」）
+  detailBodyEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-focus]');
+    if (btn) selectFigure(Number(btn.dataset.focus));
+  });
+
+  // 离开页面清理 G6（防泄漏）
+  window.addEventListener('beforeunload', () => destroyFigureGraph());
+
+  // 窗口尺寸变化时重建图谱（G6 不会自动跟随容器 resize；debounce 250ms）
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    if (!currentData?.nodes?.length) return;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(renderGraph, 250);
+  });
+
+  // URL ?id=<id> 直开
+  const params = new URLSearchParams(window.location.search);
+  const initId = params.get('id');
+  if (initId && /^\d+$/.test(initId)) {
+    selectFigure(Number(initId));
+  } else {
+    searchInput.focus();
+  }
+}

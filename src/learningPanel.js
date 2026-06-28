@@ -155,7 +155,7 @@ export function showFigureLearning(figure, relEdgeCount = 0) {
       <button class="learn-primary" type="button" id="figure-clear-traj">清除轨迹</button>
     </div>
     <div class="learn-block learn-block--graph">
-      <div class="learn-block-title">关系网络 <span class="notes-count">(${relEdgeCount} 条)</span></div>
+      <div class="learn-block-title">关系网络 <span class="notes-count">(${relEdgeCount} 条)</span><a class="learn-link" href="figures.html?id=${encodeURIComponent(figure.id)}" target="_blank" rel="noopener" title="在新页打开大图，支持布局切换与关系类型筛选">全屏网络 ↗</a></div>
       <div id="figure-graph" class="figure-graph"></div>
       <p class="learn-muted">节点=人物，边=关系（颜色：红=亲属，蓝=师承，绿=交游，紫=举荐）。点击节点切换该人物。</p>
     </div>`;

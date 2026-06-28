@@ -13,6 +13,9 @@ function figureOut(r) {
     index_year: r.index_year,
     dynasty: r.dynasty,
     intro: r.intro,
+    gender: r.gender,
+    entry: r.entry,
+    entry_year: r.entry_year,
   };
 }
 
@@ -61,6 +64,24 @@ export default async function figuresRoutes(app) {
     return db.prepare(
       'SELECT * FROM figure_addresses WHERE figure_id = ? ORDER BY year IS NULL, year, seq, id'
     ).all(id).map(addrOut);
+  });
+
+  // 仕历官职（按 first_year/seq 排序）
+  app.get('/figures/:id/offices', async (req, reply) => {
+    const id = Number(req.params.id);
+    const row = db.prepare('SELECT 1 FROM figures WHERE id = ?').get(id);
+    if (!row) return reply.code(404).send({ error: 'not found' });
+    return db.prepare(
+      'SELECT * FROM figure_offices WHERE figure_id = ? ORDER BY first_year IS NULL, first_year, seq, id'
+    ).all(id).map((r) => ({
+      id: r.id,
+      figure_id: r.figure_id,
+      office_name: r.office_name,
+      first_year: r.first_year,
+      last_year: r.last_year,
+      notes: r.notes,
+      seq: r.seq,
+    }));
   });
 
   // 一阶关系：该人物直接相连的边 + 对端人物概要。

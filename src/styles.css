@@ -389,7 +389,15 @@ html, body, #app {
   color: var(--c-brand);
 }
 /* 关系网络区块强调（人物模式） */
-.learn-block--graph .learn-block-title { font-size: var(--fs-base); }
+.learn-block--graph .learn-block-title { display: flex; align-items: baseline; gap: 6px; font-size: var(--fs-base); }
+.learn-block--graph .learn-link {
+  margin-left: auto;
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  color: var(--c-brand);
+  text-decoration: none;
+}
+.learn-block--graph .learn-link:hover { text-decoration: underline; }
 .learn-event {
   display: grid;
   width: 100%;

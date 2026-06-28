@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概述
 
-基于 Leaflet 的中国历史地图 demo（全朝代，公元前 763 ~ 1911；无框架，Vite + 原生 JavaScript）。遵循 CHGS（中国历史地理信息系统）数据模型：每个地点/政区带 `name` / `modern_name` / `dynasty` / `start_year` / `end_year` / `type` 属性，核心交互是按年份过滤历史政区**点与面**。另有**历史人物子系统**（数据来自 CBDB）：选中人物在地图画一生轨迹 + 侧栏 G6 关系图，把「空间/时间」与「人/关系」两个维度交叉。
+基于 Leaflet 的中国历史地图 demo（全朝代，公元前 763 ~ 1911；无框架，Vite + 原生 JavaScript）。遵循 CHGS（中国历史地理信息系统）数据模型：每个地点/政区带 `name` / `modern_name` / `dynasty` / `start_year` / `end_year` / `type` 属性，核心交互是按年份过滤历史政区**点与面**。另有**历史人物子系统**（数据来自 CBDB）：选中人物在地图画一生轨迹 + 侧栏或独立页（`figures.html`）G6 关系图（含籍贯/卒地/入仕/仕历/性别详情），把「空间/时间」与「人/关系」两个维度交叉。
 
 三层视觉，对应三类数据：
 - **政区点**（`src/data/tang.geojson`，真实 CHGIS V6 县级点，约 10522 个，静态 import）—— 可交互、可搜索、参与时间过滤。
@@ -63,13 +63,14 @@ python scripts/v6_cnty_pts_to_geojson.py path/to/v6_time_cnty_pts_gbk.shp --star
 .venv/bin/python scripts/import_aourednik_regimes.py --era 唐  # 只跑唐朝
 ```
 
-`scripts/import_cbdb_figures.py` —— 从 [CBDB 中国历代人物传记资料库](https://chinesecbdb.hsites.harvard.edu/) 的 SQLite 版（[cbdb-project/cbdb_sqlite](https://github.com/cbdb-project/cbdb_sqlite) → HuggingFace `cbdb/cbdb-sqlite` 的 `latest.zip`）导入**历史人物**子系统数据。直接读 CBDB 的 `.sqlite3`（非 CSV），按朝代（默认唐 `c_dy=6`）抽取：人物（`BIOG_MAIN`）、一生轨迹点（`BIOG_ADDR_DATA` JOIN `ADDR_CODES` 拿 `x_coord/y_coord` WGS84 坐标 + `BIOG_ADDR_CODES` 拿类型中文名）、一阶关系（`ASSOC_DATA` 社会关系 + `KIN_DATA` 亲属，类型来自 `ASSOC_CODES`/`KINSHIP_CODES`），写入 `backend/data/app.db` 的 `figures`/`figure_addresses`/`figure_relations` 三表。**幂等**：每次先删该朝代全部 `figures`（CASCADE 清地址/关系）再插。**关键**：流式扫描 `BIOG_ADDR_DATA`/`ASSOC_DATA`/`KIN_DATA` 后在 Python 里按 `pids` 集合过滤——不能用 `IN (...)`（5w+ 人物会让 `IN` 子句超 SQLite 32766 参数上限）。CBDB 列名注意（与 MySQL schema 不同）：人物生卒年是 `c_birthyear`/`c_deathyear`（**非** `c_birth_year`），坐标在 `ADDR_CODES.x_coord`/`y_coord`，码表中文名 `c_assoc_desc_chn`/`c_kinrel_chn`/`c_addr_desc_chn`；CBDB 用 `0` 表示缺年（脚本视作 NULL）。CBDB 数据为**繁体中文**。
+`scripts/import_cbdb_figures.py` —— 从 [CBDB 中国历代人物传记资料库](https://chinesecbdb.hsites.harvard.edu/) 的 SQLite 版（[cbdb-project/cbdb_sqlite](https://github.com/cbdb-project/cbdb_sqlite) → HuggingFace `cbdb/cbdb-sqlite` 的 `latest.zip`）导入**历史人物**子系统数据。直接读 CBDB 的 `.sqlite3`（非 CSV），按朝代（默认唐 `c_dy=6`）抽取：人物（`BIOG_MAIN`，含性别 `c_female`）、一生轨迹点（`BIOG_ADDR_DATA` JOIN `ADDR_CODES` 拿 `x_coord/y_coord` WGS84 坐标 + `BIOG_ADDR_CODES` 拿类型中文名）、一阶关系（`ASSOC_DATA` 社会关系 + `KIN_DATA` 亲属，类型来自 `ASSOC_CODES`/`KINSHIP_CODES`）、入仕方式（流式扫 `ENTRY_DATA` 取每人 `c_sequence` 最小一条 → `ENTRY_CODES.c_entry_desc_chn` 中文名 + `c_year`）、仕历官职（流式扫 `POSTED_TO_OFFICE_DATA` JOIN `OFFICE_CODES.c_office_chn` 拿官职名 + `c_firstyear`/`c_lastyear`/`c_notes`，每人物上限 30 条、notes 截断 500 字），写入 `backend/data/app.db` 的 `figures`/`figure_addresses`/`figure_relations`/`figure_offices` 四表。**幂等**：每次先删该朝代全部 `figures`（CASCADE 清地址/关系/仕历）再插；schema 迁移也幂等（`ALTER TABLE figures ADD COLUMN gender/entry/entry_year` 用 try/except 忽略「列已存在」+ `CREATE TABLE IF NOT EXISTS figure_offices`）。**重导后 `figures.id` 会漂移**（DELETE+INSERT，AUTOINCREMENT）——硬编码 id 的 URL 失效，验证按稳定的 `cbdb_pid` 查新 id。**关键**：流式扫描各 CBDB 大表后在 Python 里按 `pids` 集合过滤——不能用 `IN (...)`（5w+ 人物会让 `IN` 子句超 SQLite 32766 参数上限）。CBDB 列名注意（与 MySQL schema 不同）：人物生卒年是 `c_birthyear`/`c_deathyear`（**非** `c_birth_year`），坐标在 `ADDR_CODES.x_coord`/`y_coord`，码表中文名 `c_assoc_desc_chn`/`c_kinrel_chn`/`c_addr_desc_chn`/`c_entry_desc_chn`/`c_office_chn`；仕历表是 `POSTED_TO_OFFICE_DATA`（c_personid 直接关联，**非** `POSTING_DATA`，后者只是任命头仅 c_personid+c_posting_id）；CBDB 用 `0` 表示缺年（脚本视作 NULL）。CBDB 数据为**繁体中文**。CBDB 的 `intro` 字段 100% 为空（无现成人物简介），详情卡靠结构化字段（地址类型分组 + 入仕 + 仕历 + 性别）填充。
 
 ```bash
 # 先启动一次后端建库（node backend/server.js），再：
 python scripts/import_cbdb_figures.py --cbdb /path/to/cbdb_YYYYMMDD.sqlite3                 # 全唐
 python scripts/import_cbdb_figures.py --cbdb ... --dynasty 唐 --limit 2000                  # 限量测试
 python scripts/import_cbdb_figures.py --cbdb ... --no-kin                                   # 跳过庞大的 KIN 亲属表
+python scripts/import_cbdb_figures.py --cbdb ... --no-offices                               # 跳过庞大的仕历表（POSTED_TO_OFFICE_DATA 59 万行）
 ```
 
 `scripts/seed_tang_figures.py` —— 无 CBDB 数据时的唐朝诗人手工样本（8 人 + 轨迹 + 关系），验证功能用；幂等（按 name 删后重插）。
@@ -111,7 +112,9 @@ python scripts/import_cbdb_figures.py --cbdb ... --no-kin                       
 
 `editor.js` 用 Geoman 在 `pm:create` 后弹属性表单，把填写的属性写回 `layer.feature.properties`，这样 `layer.toGeoJSON()` 导出时能带上属性。
 
-**历史人物子系统**（`src/figuresPanel.js` + `src/figureGraph.js` + `backend/routes/figures.js`）—— 与地图/学习面板强联动的「人物+关系」维度。sidebar 有「历史人物」搜索框（`#figure-search-input`，debounce 200ms 调 `/api/figures?q=&dynasty=唐`）；选中人物时 `selectFigure(id)` 并发拉 `get/addresses/relations`，三处联动：①`map.showFigureTrajectory` 画一生轨迹；②`learningPanel.showFigureLearning(figure)` 切到 `activeMode='figure'`（与 era/place/event 并列，`onYearChange` 只在 era 模式重渲染，故拖时间轴不破坏人物视图）渲染人物卡 + `#figure-graph` 容器；③`renderFigureGraph` 把 `{nodes,edges}` 画进 G6 —— 渲染时机看容器尺寸：若 `#figure-graph.clientWidth > 0`（panel 已展开）下一帧 rAF 渲染，否则（panel 刚从折叠态展开，grid 列宽 transition 0.2s）`setTimeout(_,240)` 等过渡完成再渲染，避免 G6 拿到 0 宽度画崩。点 G6 节点 → 回调 `selectFigure` 递归切换（双向联动）。`figureGraph.js` 用 **G6 v5**：**务必给 Graph 构造器顶层传 `animation:false`** 关 force 布局的 rAF 动画循环（否则选中人物后持续 ~55ms 长任务卡顿数秒；放 layout 配置里的 `animated:false` 无效）。关系端点 `LIMIT 150` 防名人关系过多拖垮布局。CBDB 数据为繁体，关系类型上色靠 `TYPE_COLOR` 粗匹配（亲属/师承/交游/举荐），未命中走默认色。
+**历史人物子系统**（`src/figuresPanel.js` + `src/figureGraph.js` + `backend/routes/figures.js`）—— 与地图/学习面板强联动的「人物+关系」维度。sidebar 有「历史人物」搜索框（`#figure-search-input`，debounce 200ms 调 `/api/figures?q=&dynasty=唐`）；选中人物时 `selectFigure(id)` 并发拉 `get/addresses/relations`，三处联动：①`map.showFigureTrajectory` 画一生轨迹；②`learningPanel.showFigureLearning(figure)` 切到 `activeMode='figure'`（与 era/place/event 并列，`onYearChange` 只在 era 模式重渲染，故拖时间轴不破坏人物视图）渲染人物卡 + `#figure-graph` 容器；③`renderFigureGraph` 把 `{nodes,edges}` 画进 G6 —— 渲染时机看容器尺寸：若 `#figure-graph.clientWidth > 0`（panel 已展开）下一帧 rAF 渲染，否则（panel 刚从折叠态展开，grid 列宽 transition 0.2s）`setTimeout(_,240)` 等过渡完成再渲染，避免 G6 拿到 0 宽度画崩。点 G6 节点 → 回调 `selectFigure` 递归切换（双向联动）。`figureGraph.js` 用 **G6 v5**：**务必给 Graph 构造器顶层传 `animation:false`** 关 force 布局的 rAF 动画循环（否则选中人物后持续 ~55ms 长任务卡顿数秒；放 layout 配置里的 `animated:false` 无效）。关系端点 `LIMIT 150` 防名人关系过多拖垮布局。CBDB 数据为繁体，关系类型上色靠 `figureGraph.js` 的 `categoryOf(type)`（CBDB 繁体关系类型按关键词归到 5 大类：亲属/师承/交游/举荐/敌对 + 其他，`getRelationCategories()` 供图例），未命中走默认色。
+
+**人物网络图谱独立页**（`figures.html` + `src/figuresApp.js` + `src/figuresPage.js` + `src/figures.css`）—— 把人物关系图从 sidebar 320px 小窗抽成全屏独立页面，与地图页解耦但复用同一后端 API 与 `figureGraph.js`。`vite.config.js` 配多页面 `build.rollupOptions.input`（main=index.html / figures=figures.html；dev 下 `/figures.html` 开箱即用，build 才需声明 input）。页面三栏布局（左搜索+关系类型图例筛选、中 G6 大画布+布局切换力导向/同心圆/层级树、右节点详情侧栏）；`renderFigureGraph` 的 `options` 支持 `layout`/`hiddenTypes`(边类型筛选)/`selectedId`/`onNodeSelect`（sidebar 旧调用不传 options 仍兼容）。详情卡（`figuresPage.js` 的 `renderDetail`）按 CBDB 结构化字段填充：基础（生卒/性别/入仕）+ 地点按类型分三组（籍贯/活动·任所/卒地，`addr_type` 繁体关键词匹配）+ 仕历时间线（`/offices`）+ 当前网络关系分组（从已加载图提取邻居，零额外请求）。URL `?id=<id>` 直开某人物。地图页 sidebar 人物卡（`learningPanel.showFigureLearning`）的关系网络标题有「全屏网络 ↗」链接跳 `figures.html?id=<id>` 作快捷入口。CSS 高度链坑：`#fp-layout` 必须 `grid-template-rows: minmax(0,1fr)`，否则中栏 `#fp-canvas-wrap` 因 absolute 子元素塌缩为 0，G6 拿到 `clientHeight=0` 回退到固定高度（`renderFigureGraph` 读父级/视口兜底）。
 
 ## 数据约定
 
@@ -121,7 +124,7 @@ python scripts/import_cbdb_figures.py --cbdb ... --no-kin                       
 
 疆域**面**用 `properties.kind` 区分语义（避免与点的 `type` 混淆）：`prefecture_polygon`（府州郡面，红棕半透明）/ `province`（省级面 方镇/行省/省/布政司/京師，极淡背景）/ `regime`（割据政权面，青绿虚线）/ `jimi`（羁縻面，紫色虚线）/ `territory`（疆域面，棕红虚线）。新增面 kind 需在 `styleFor` 顶部 `switch(p.kind)` 加分支。`popupHtml` 的 label 也按 kind 显示。
 
-**历史人物**（`backend/data/app.db` 的 `figures`/`figure_addresses`/`figure_relations` 三表，由 `import_cbdb_figures.py` 从 CBDB 导入）：人物 `dynasty` 字段同样受上述跨语言契约约束（导入写「唐」）。轨迹点 `figure_addresses` 自带 WGS84 经纬度（CBDB `ADDR_CODES` 原始坐标），**不与 CHGS 政区点做地理匹配**——直接落地图。关系 `figure_relations.relation_type` 为 CBDB 码表中文名（繁体），与点的 `type`/面的 `kind` 完全独立。
+**历史人物**（`backend/data/app.db` 的 `figures`/`figure_addresses`/`figure_relations`/`figure_offices` 四表，由 `import_cbdb_figures.py` 从 CBDB 导入）：人物 `dynasty` 字段同样受上述跨语言契约约束（导入写「唐」）。`figures` 表除基础字段外还有 `gender`（男/女）、`entry`+`entry_year`（入仕方式中文名+年，多数人物无入仕记录）。轨迹点 `figure_addresses` 自带 WGS84 经纬度（CBDB `ADDR_CODES` 原始坐标），**不与 CHGS 政区点做地理匹配**——直接落地图；`addr_type` 是 CBDB 繁体（籍貫(基本地址)/死所/葬地/遊歷…），前端 `figuresPage.classifyAddr` 按关键词分籍贯/卒地/活动三类。关系 `figure_relations.relation_type` 为 CBDB 码表中文名（繁体），与点的 `type`/面的 `kind` 完全独立。仕历 `figure_offices`（office_name/first_year/last_year/notes/seq）来自 `POSTED_TO_OFFICE_DATA`，后端 `GET /api/figures/:id/offices` 返回。后端 figures 端点：`search`/`get`（含 gender/entry）/`addresses`/`offices`/`relations`。
 
 坐标是真实 WGS84 经纬度。点数据只有点；面数据由 polygon 脚本重投影到 WGS84（CHGS 面可能是西安80高斯带）。
 

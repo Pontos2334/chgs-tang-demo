@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""从 CBDB SQLite 版（https://github.com/cbdb-project/cbdb_sqlite）导入人物/轨迹/关系
+"""从 CBDB SQLite 版（https://github.com/cbdb-project/cbdb_sqlite）导入人物/轨迹/关系/仕历
 到 backend/data/app.db。
 
 数据源：CBDB 官方 SQLite 导出（HuggingFace: cbdb/cbdb-sqlite latest.zip）。
 直接读 .sqlite3，无需 CSV。按朝代（默认唐 c_dy=6）过滤 BIOG_MAIN，抽取：
-  - 人物（BIOG_MAIN）
+  - 人物（BIOG_MAIN，含性别 c_female）
   - 一生轨迹点（BIOG_ADDR_DATA JOIN ADDR_CODES 拿 x_coord/y_coord；类型来自 BIOG_ADDR_CODES）
   - 关系（ASSOC_DATA 社会关系 + KIN_DATA 亲属；类型来自 ASSOC_CODES / KINSHIP_CODES）
+  - 入仕方式（ENTRY_DATA JOIN ENTRY_CODES；取每人 c_sequence 最小一条）
+  - 仕历官职（POSTED_TO_OFFICE_DATA JOIN OFFICE_CODES；每人物上限 30 条）
 
 注意：CBDB 数据为**繁体中文**（長安/洛陽/籍貫），人名多为简繁同形。
-**幂等**：先删 app.db 中该朝代全部 figures（CASCADE 清地址/关系），再重新插入。
+**幂等**：先删 app.db 中该朝代全部 figures（CASCADE 清地址/关系/仕历），再重新插入。
+schema 迁移也幂等（figures 加列 try/except + figure_offices CREATE IF NOT EXISTS）。
 
 用法：
     python scripts/import_cbdb_figures.py --cbdb /tmp/cbdb_db/cbdb_20260627.sqlite3
@@ -22,6 +25,9 @@ import sys
 from pathlib import Path
 
 DB_PATH = Path(__file__).resolve().parent.parent / 'backend' / 'data' / 'app.db'
+
+MAX_OFFICES_PER_PERSON = 30   # 每人物仕历条数上限，防爆库
+NOTES_MAX_LEN = 500           # 仕历 notes 截断长度（CBDB notes 含长引文）
 
 
 def to_int(v):
@@ -39,6 +45,37 @@ def to_float(v):
         return None
 
 
+def gender_of(v):
+    """c_female: 0→男, 1→女, 其它→None。"""
+    try:
+        n = int(v)
+    except (ValueError, TypeError):
+        return None
+    return '女' if n == 1 else ('男' if n == 0 else None)
+
+
+def migrate_schema(conn):
+    """幂等迁移：figures 加 gender/entry/entry_year；建 figure_offices 表。"""
+    for col, decl in [('gender', 'TEXT'), ('entry', 'TEXT'), ('entry_year', 'INTEGER')]:
+        try:
+            conn.execute(f'ALTER TABLE figures ADD COLUMN {col} {decl}')
+            print(f'[cbdb] figures 加列 {col}')
+        except sqlite3.OperationalError:
+            pass  # 列已存在
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS figure_offices (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            figure_id   INTEGER NOT NULL,
+            office_name TEXT,
+            first_year  INTEGER,
+            last_year   INTEGER,
+            notes       TEXT,
+            seq         INTEGER DEFAULT 0,
+            FOREIGN KEY (figure_id) REFERENCES figures(id) ON DELETE CASCADE
+        )
+    """)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--cbdb', required=True, help='CBDB .sqlite3 文件路径')
@@ -46,6 +83,7 @@ def main():
     ap.add_argument('--dy-id', default=None, help='直接指定 CBDB c_dy（默认按 c_dynasty_chn 解析）')
     ap.add_argument('--limit', type=int, default=None, help='最多导入人物数（测试用）')
     ap.add_argument('--no-kin', action='store_true', help='不导入亲属关系（KIN_DATA 很大）')
+    ap.add_argument('--no-offices', action='store_true', help='不导入仕历官职（POSTED_TO_OFFICE_DATA 很大）')
     args = ap.parse_args()
 
     if not DB_PATH.exists():
@@ -63,9 +101,9 @@ def main():
             sys.exit(f'DYNASTIES 里找不到 c_dynasty_chn="{args.dynasty}"，用 --dy-id 指定。')
     print(f'[cbdb] 朝代 {args.dynasty} → c_dy={sorted(dy_ids)}')
 
-    # 2) 人物
-    sql = "SELECT c_personid, c_name_chn, c_birthyear, c_deathyear, c_index_year FROM BIOG_MAIN WHERE c_dy IN (%s)" \
-          % ','.join('?' * len(dy_ids))
+    # 2) 人物（含性别 c_female）
+    sql = ("SELECT c_personid, c_name_chn, c_birthyear, c_deathyear, c_index_year, c_female "
+           "FROM BIOG_MAIN WHERE c_dy IN (%s)") % ','.join('?' * len(dy_ids))
     if args.limit:
         sql += f' LIMIT {int(args.limit)}'
     people_rows = cbdb.execute(sql, tuple(dy_ids)).fetchall()
@@ -81,6 +119,7 @@ def main():
             'birth': to_int(r['c_birthyear']),
             'death': to_int(r['c_deathyear']),
             'index': to_int(r['c_index_year']),
+            'gender': gender_of(r['c_female']),
         }
     print(f'[cbdb] 命中 {len(people)} 个 {args.dynasty} 人物')
     if not people:
@@ -140,19 +179,61 @@ def main():
             kcount += 1
         print(f'[cbdb] 亲属关系（KIN，双端均唐）{kcount} 条')
 
-    # 6) 写库（幂等：清掉该朝代全部 figures，含旧 cbdb 导入与 seed）
+    # 6) 入仕方式：流式扫 ENTRY_DATA，取每人 c_sequence 最小一条 → ENTRY_CODES 中文名
+    entry_map = {r['c_entry_code']: (r['c_entry_desc_chn'] or '').strip()
+                 for r in cbdb.execute("SELECT c_entry_code, c_entry_desc_chn FROM ENTRY_CODES")}
+    fig_entry = {}  # pid -> (entry_chn, year, seq)
+    ecount = 0
+    for r in cbdb.execute("SELECT c_personid, c_entry_code, c_year, c_sequence FROM ENTRY_DATA"):
+        pid = r['c_personid']
+        if pid not in pids:
+            continue
+        seq = r['c_sequence'] if r['c_sequence'] is not None else 9999
+        cur = fig_entry.get(pid)
+        if cur is None or seq < cur[2]:
+            chn = entry_map.get(r['c_entry_code'], '')
+            if chn in ('[Missing Data]', '未知', '[缺乏信息]', '未詳', ''):
+                chn = ''
+            fig_entry[pid] = (chn, to_int(r['c_year']), seq)
+            ecount += 1
+    print(f'[cbdb] 入仕方式（ENTRY_DATA）{len(fig_entry)} 人')
+
+    # 7) 仕历：流式扫 POSTED_TO_OFFICE_DATA → OFFICE_CODES 中文名 + 起止年
+    office_map = {r['c_office_id']: (r['c_office_chn'] or '').strip()
+                  for r in cbdb.execute("SELECT c_office_id, c_office_chn FROM OFFICE_CODES")}
+    fig_offices = {}  # pid -> [(name, first, last, notes, seq)]
+    if not args.no_offices:
+        for r in cbdb.execute("SELECT c_personid, c_office_id, c_firstyear, c_lastyear, c_sequence, c_notes "
+                              "FROM POSTED_TO_OFFICE_DATA"):
+            pid = r['c_personid']
+            if pid not in pids:
+                continue
+            name = office_map.get(r['c_office_id'], '')
+            if not name:
+                continue
+            notes = (r['c_notes'] or '').strip()
+            if len(notes) > NOTES_MAX_LEN:
+                notes = notes[:NOTES_MAX_LEN] + '…'
+            seq = r['c_sequence'] if r['c_sequence'] is not None else 0
+            fig_offices.setdefault(pid, []).append((name, to_int(r['c_firstyear']), to_int(r['c_lastyear']), notes, seq))
+        ocount = sum(len(v) for v in fig_offices.values())
+        print(f'[cbdb] 仕历官职（POSTED_TO_OFFICE_DATA）{ocount} 条，覆盖 {len(fig_offices)} 人')
+
+    # 8) 写库（幂等：清掉该朝代全部 figures，含旧 cbdb 导入与 seed）
     conn = sqlite3.connect(DB_PATH)
     conn.execute('PRAGMA foreign_keys = ON')
+    migrate_schema(conn)
     conn.execute("DELETE FROM figures WHERE dynasty = ?", (args.dynasty,))
     cur_count = conn.execute("SELECT changes()").fetchone()[0]
     print(f'[cbdb] 清理旧 {args.dynasty} 数据 {cur_count} 人')
 
     pid_to_local = {}
-    rows = [(p['cbdb_pid'], p['name'], p['birth'], p['death'], p['index'], args.dynasty)
-            for p in people.values()]
+    rows = [(p['cbdb_pid'], p['name'], p['birth'], p['death'], p['index'], args.dynasty, p['gender'],
+             fig_entry.get(pid, ('',))[0] or None, fig_entry.get(pid, (None, 0))[1])
+            for pid, p in people.items()]
     conn.executemany(
-        "INSERT INTO figures (cbdb_pid, name, birth_year, death_year, index_year, dynasty) "
-        "VALUES (?,?,?,?,?,?)", rows)
+        "INSERT INTO figures (cbdb_pid, name, birth_year, death_year, index_year, dynasty, gender, entry, entry_year) "
+        "VALUES (?,?,?,?,?,?,?,?,?)", rows)
     for p in people.values():
         pid_to_local[p['cbdb_pid']] = None
     # 取回 id 映射
@@ -173,10 +254,23 @@ def main():
     conn.executemany(
         "INSERT INTO figure_relations (from_id, to_id, relation_type, year) VALUES (?,?,?,?)", rrows)
 
+    # 仕历写入：按 first_year 排序，每人物上限 MAX_OFFICES_PER_PERSON
+    orows = []
+    for pid, offs in fig_offices.items():
+        fid = pid_to_local.get(pid)
+        if not fid:
+            continue
+        ordered = sorted(offs, key=lambda o: (o[1] is None, o[1] or 0))[:MAX_OFFICES_PER_PERSON]
+        for i, (name, fy, ly, notes, seq) in enumerate(ordered):
+            orows.append((fid, name, fy, ly, notes, i + 1))
+    conn.executemany(
+        "INSERT INTO figure_offices (figure_id, office_name, first_year, last_year, notes, seq) "
+        "VALUES (?,?,?,?,?,?)", orows)
+
     conn.commit()
     conn.close()
     cbdb.close()
-    print(f'[cbdb] 写入完成：{len(people)} 人物 / {len(arows)} 轨迹点 / {len(rrows)} 关系 → {DB_PATH}')
+    print(f'[cbdb] 写入完成：{len(people)} 人物 / {len(arows)} 轨迹点 / {len(rrows)} 关系 / {len(orows)} 仕历 → {DB_PATH}')
 
 
 if __name__ == '__main__':

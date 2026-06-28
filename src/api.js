@@ -53,5 +53,6 @@ export const figures = {
   search: (q, dynasty) => req(`/api/figures?q=${encodeURIComponent(q)}${dynasty ? `&dynasty=${encodeURIComponent(dynasty)}` : ''}`),
   get: (id) => req(`/api/figures/${id}`),
   addresses: (id) => req(`/api/figures/${id}/addresses`),
+  offices: (id) => req(`/api/figures/${id}/offices`),
   relations: (id) => req(`/api/figures/${id}/relations`),
 };

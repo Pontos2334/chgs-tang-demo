@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>人物网络图谱 · 中国历史地图</title>
+  <link rel="stylesheet" href="/src/figures.css" />
+</head>
+<body>
+  <div id="fp-app">
+    <!-- 顶栏 -->
+    <header id="fp-topbar">
+      <div class="fp-brand">人物网络图谱 <span class="fp-brand-sub">CBDB · 唐</span></div>
+      <div class="fp-search-wrap">
+        <input id="fp-search-input" type="text" placeholder="搜索人物，如 李白、杜甫、白居易…" autocomplete="off" />
+        <ul id="fp-results" class="fp-results"></ul>
+      </div>
+      <a class="fp-back" href="/" title="返回历史地图">← 返回地图</a>
+    </header>
+
+    <!-- 三栏主体 -->
+    <main id="fp-layout">
+      <!-- 左栏：搜索结果 + 关系类型图例 -->
+      <aside id="fp-side">
+        <section class="fp-side-block">
+          <div class="fp-side-title">关系类型</div>
+          <p class="fp-hint">勾选要在图上显示的关系大类。</p>
+          <ul id="fp-legend" class="fp-legend"></ul>
+        </section>
+        <section class="fp-side-block">
+          <div class="fp-side-title">说明</div>
+          <p class="fp-hint">节点 = 人物，边 = 关系。红棕大节点为当前人物。拖拽节点、滚轮缩放、点击节点看详情。</p>
+        </section>
+      </aside>
+
+      <!-- 中栏：G6 大画布 + 布局切换 -->
+      <section id="fp-canvas-wrap">
+        <div id="fp-graph"></div>
+        <div id="fp-empty" class="fp-empty">
+          <div class="fp-empty-title">尚未选择人物</div>
+          <p class="fp-hint">在上方搜索框输入人名，或在地图页选中人物后点「打开全屏网络」。</p>
+        </div>
+        <div id="fp-layouts" class="fp-layouts">
+          <span class="fp-layouts-label">布局</span>
+          <button type="button" class="fp-layout-btn is-active" data-layout="force">力导向</button>
+          <button type="button" class="fp-layout-btn" data-layout="radial">同心圆</button>
+          <button type="button" class="fp-layout-btn" data-layout="dagre">层级树</button>
+        </div>
+      </section>
+
+      <!-- 右栏：节点详情侧栏 -->
+      <aside id="fp-detail">
+        <div class="fp-side-title">人物详情</div>
+        <div id="fp-detail-body" class="fp-detail-body">
+          <p class="fp-hint">点击图中任一节点查看该人物详情。</p>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div id="toast"></div>
+
+  <script type="module" src="/src/figuresApp.js"></script>
+</body>
+</html>
