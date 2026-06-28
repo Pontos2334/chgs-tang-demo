@@ -6,6 +6,7 @@ import { initEditor } from './editor.js';
 import { initLearningPanel } from './learningPanel.js';
 import { initLegend } from './legend.js';
 import { initFigures } from './figuresPanel.js';
+import { initTabs } from './tabs.js';
 
 initMap();
 initBasemap(getMap());
@@ -16,6 +17,7 @@ initEditor();
 initFigures();
 initLayerControl();
 initLegend();
+initTabs();
 loadCustomPoints(); // 从后端恢复自定义点（刷新不丢）
 
 // 所有模块装配完成（含 tang.geojson 静态 import 求值）后移除首屏 loading 遮罩。

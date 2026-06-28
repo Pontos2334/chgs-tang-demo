@@ -13,7 +13,26 @@ import { mountNotesSection } from './notesPanel.js';
 let panelEl;
 let titleEl;
 let bodyEl;
+let layoutEl;
+let toggleEl;
 let activeMode = 'era';
+
+/** 展开学习面板（选中对象时调用，确保内容可见）。折叠态由 #layout[data-learn] 控制。 */
+function expandPanel() {
+  if (layoutEl) layoutEl.removeAttribute('data-learn');
+  if (toggleEl) {
+    toggleEl.setAttribute('aria-expanded', 'true');
+    toggleEl.textContent = '▶';
+  }
+}
+
+function collapsePanel() {
+  if (layoutEl) layoutEl.setAttribute('data-learn', 'collapsed');
+  if (toggleEl) {
+    toggleEl.setAttribute('aria-expanded', 'false');
+    toggleEl.textContent = '◀';
+  }
+}
 
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
@@ -72,6 +91,7 @@ function renderYearButtons(years) {
 
 function renderPlace(properties, explicitNote = null) {
   const note = explicitNote || findPlaceNote(properties?.name) || findPlaceNote(properties?.modern_name);
+  expandPanel();
   activeMode = 'place';
   titleEl.textContent = note?.title || properties?.name || '地点详情';
   const relatedEvents = getRelatedEvents(note);
@@ -91,6 +111,7 @@ function renderPlace(properties, explicitNote = null) {
 
 function renderEvent(event) {
   if (!event) return;
+  expandPanel();
   activeMode = 'event';
   titleEl.textContent = event.title;
   bodyEl.innerHTML = `
@@ -113,6 +134,7 @@ export function showPlaceLearning(properties, note = null) {
 
 /** 人物模式：渲染人物信息卡 + 关系图容器（容器返回给调用方塞 G6）。 */
 export function showFigureLearning(figure, relEdgeCount = 0) {
+  expandPanel();
   activeMode = 'figure';
   titleEl.textContent = `${figure.name}`;
   const fy = (y) => (y == null ? '' : (Number(y) < 0 ? `前${-y}` : `${y}`));
@@ -132,7 +154,7 @@ export function showFigureLearning(figure, relEdgeCount = 0) {
       <p class="learn-muted">选中人物的地址点已连成折线标在地图上（绿=起点，红=终点）。可在地图上点序号点查看详情。</p>
       <button class="learn-primary" type="button" id="figure-clear-traj">清除轨迹</button>
     </div>
-    <div class="learn-block">
+    <div class="learn-block learn-block--graph">
       <div class="learn-block-title">关系网络 <span class="notes-count">(${relEdgeCount} 条)</span></div>
       <div id="figure-graph" class="figure-graph"></div>
       <p class="learn-muted">节点=人物，边=关系（颜色：红=亲属，蓝=师承，绿=交游，紫=举荐）。点击节点切换该人物。</p>
@@ -158,7 +180,15 @@ export function initLearningPanel() {
   panelEl = document.getElementById('learning-panel');
   titleEl = document.getElementById('learning-title');
   bodyEl = document.getElementById('learning-body');
+  layoutEl = document.getElementById('layout');
+  toggleEl = document.getElementById('learning-toggle');
   if (!panelEl || !titleEl || !bodyEl) return;
+
+  toggleEl?.addEventListener('click', () => {
+    const collapsed = layoutEl?.getAttribute('data-learn') === 'collapsed';
+    if (collapsed) expandPanel();
+    else collapsePanel();
+  });
 
   onYearChange(({ year, era }) => {
     if (activeMode === 'era') renderEra({ year, era });

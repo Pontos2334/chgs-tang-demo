@@ -39,12 +39,12 @@ export function initEditor() {
     });
   });
 
-  // 侧栏导出按钮（导出当前全部历史点/面/自定义点为 GeoJSON）
-  const sidebar = document.getElementById('sidebar');
-  const sec = document.createElement('section');
-  sec.innerHTML = `<h3>编辑</h3>
-    <button id="export-btn" style="width:100%;padding:8px;background:#7a1f1f;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:13px;">导出 GeoJSON</button>
-    <p style="font-size:12px;color:#888;margin-top:6px;">右上角工具画点 → 填属性 → 自动存入本地数据库，刷新不丢。</p>`;
-  sidebar.appendChild(sec);
+  // 侧栏导出按钮（导出当前全部历史点/面/自定义点为 GeoJSON）—— 挂到「编辑」Tab panel
+  const panel = document.getElementById('tab-panel-editor');
+  const sec = document.createElement('div');
+  sec.innerHTML = `<div class="panel-sub">编辑与导出</div>
+    <button id="export-btn" class="export-btn">导出 GeoJSON</button>
+    <p class="basemap-hint">右上角工具画点 → 填属性 → 自动存入本地数据库，刷新不丢。</p>`;
+  panel.appendChild(sec);
   document.getElementById('export-btn').addEventListener('click', exportGeoJSON);
 }

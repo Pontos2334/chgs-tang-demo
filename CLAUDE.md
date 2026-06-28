@@ -76,7 +76,9 @@ python scripts/import_cbdb_figures.py --cbdb ... --no-kin                       
 
 ## 架构
 
-模块全部通过 `src/main.js` 顺序装配（`initMap → initBasemap → initTimeline → initLearningPanel → initSearch → initEditor → initFigures → initLayerControl → initLegend → loadCustomPoints`），每个模块导出一个 `init*` 函数，运行时在浏览器里协作，无构建期依赖注入。
+模块全部通过 `src/main.js` 顺序装配（`initMap → initBasemap → initTimeline → initLearningPanel → initSearch → initEditor → initFigures → initLayerControl → initLegend → initTabs → loadCustomPoints`），每个模块导出一个 `init*` 函数，运行时在浏览器里协作，无构建期依赖注入。
+
+**UI 布局（Tab 化侧栏）**：`#app` 是 grid（rows: 顶栏 auto / `#layout` 1fr / 底栏时间轴 auto）。`#layout` 三栏 grid `var(--sidebar-w) 240px | 地图 | var(--learning-w) 320px`。**左 sidebar 不再平铺 section**，结构为：①常驻年份区（`#current-year`/`#current-era`，永远可见）+ ②`.sidebar-tabs` 四个图标 Tab（图层/人物/编辑/说明，内联 SVG，`role="tab"` + `aria-selected`）+ ③`.sidebar-panels` 四个 `.tab-panel`（用原生 `hidden` 切换，默认激活「图层」）。**所有控件 id 原样保留**（`chk-*`/`basemap-left`/`basemap-right`/`figure-search-input`/`legend-list` 等），只是从平铺搬进对应 Tab panel，故各模块的 `getElementById` 调用零改动——`src/tabs.js` 的 `initTabs()` 负责 click 委托 + 键盘 ←/→ 切换（WAI-ARIA Tab 模式）。`editor.js` 的导出区块运行时挂到 `#tab-panel-editor`（非 `#sidebar`）。**右栏 `#learning-panel` 可折叠**：折叠态由 `#layout[data-learn="collapsed"]` 把第三条 grid 轨道收为 0（**折叠的是 grid 轨道，非 panel 自身 width**），`#learning-toggle` 按钮切换；`learningPanel.js` 的 `expandPanel()` 在 `showFigureLearning`/`showPlaceLearning`/`renderEvent` 选中对象时自动展开。`src/styles.css` 顶部 `:root` 集中管理设计 token（品牌色 `--c-brand:#7a1f1f` / 米色背景 / 文字 / 边框 / 间距 / 字号 / 侧栏宽），全文件用变量替换原硬编码；特殊语义色（图例色块、时间轴渐变、关系类型色、focus 金标）保留原值不 token 化。窄屏（≤1100px）Tab 只留图标隐藏文字。
 
 `src/map.js` 是**中心枢纽**，持有 Leaflet `map` 实例和模块间共享状态，并向其他模块导出 API：
 - `applyYear(year)` — 按年份增删「点」到地图（`start_year ≤ year ≤ end_year`），每帧实时（拖动时调用）。**只管点的 layer 增删，不碰标签**（标签由 `refreshLabels` 独立维护，见下）。
@@ -105,11 +107,11 @@ python scripts/import_cbdb_figures.py --cbdb ... --no-kin                       
 
 `timeline.js` 自己实现拖拽（mousedown/move/up + touch，`requestAnimationFrame` 节流，避免每次 mousemove 全量 applyYear 10522 点卡顿），用 `DYNASTIES` 数组把年份映射为所属朝代（`eraFor`）显示在侧栏，公元前用 `formatYear` 格式化为「前 X 年」；时间轴节点标注主要朝代更替年。`setYear()` 是模块级推进函数，被四种交互复用：拖动、**▶播放**（每 220ms +5 年，播放时每步调 `flushRegions` 让面跟上，拖动/键盘/输入会自动暂停）、**点击侧栏大年份数字 → 内联输入框跳转**（公元前用负数，如 -100）、**←/→ 键盘微调**（Shift 加速 ×10，焦点在输入框时不响应）。年份变化时依次调用 `map.applyYear` + `map.scheduleRegionsUpdate`（面 debounce 1s）+ `basemap.setBasemapForEra`。
 
-`main.js` 顺序装配各模块后移除首屏 `#app-loading` 遮罩（`tang.geojson` 静态 import 期间显示，避免白屏）。`initLayerControl` 绑定 sidebar：三个图层 checkbox（`#chk-histbase`/`#chk-regions`/`#chk-points`）+ 左右底图两个下拉（`#basemap-left`/`#basemap-right` → `setBasemapSide`）。
+`main.js` 顺序装配各模块后移除首屏 `#app-loading` 遮罩（`tang.geojson` 静态 import 期间显示，避免白屏）。`initLayerControl`（main.js 内联，非独立模块）绑定「图层」Tab 内的控件：三个图层 checkbox（`#chk-histbase`/`#chk-regions`/`#chk-points`）+ 左右底图两个下拉（`#basemap-left`/`#basemap-right` → `setBasemapSide`）。
 
 `editor.js` 用 Geoman 在 `pm:create` 后弹属性表单，把填写的属性写回 `layer.feature.properties`，这样 `layer.toGeoJSON()` 导出时能带上属性。
 
-**历史人物子系统**（`src/figuresPanel.js` + `src/figureGraph.js` + `backend/routes/figures.js`）—— 与地图/学习面板强联动的「人物+关系」维度。sidebar 有「历史人物」搜索框（`#figure-search-input`，debounce 200ms 调 `/api/figures?q=&dynasty=唐`）；选中人物时 `selectFigure(id)` 并发拉 `get/addresses/relations`，三处联动：①`map.showFigureTrajectory` 画一生轨迹；②`learningPanel.showFigureLearning(figure)` 切到 `activeMode='figure'`（与 era/place/event 并列，`onYearChange` 只在 era 模式重渲染，故拖时间轴不破坏人物视图）渲染人物卡 + `#figure-graph` 容器；③`requestAnimationFrame` 后 `renderFigureGraph` 把 `{nodes,edges}` 画进 G6。点 G6 节点 → 回调 `selectFigure` 递归切换（双向联动）。`figureGraph.js` 用 **G6 v5**：**务必给 Graph 构造器顶层传 `animation:false`** 关 force 布局的 rAF 动画循环（否则选中人物后持续 ~55ms 长任务卡顿数秒；放 layout 配置里的 `animated:false` 无效）。关系端点 `LIMIT 150` 防名人关系过多拖垮布局。CBDB 数据为繁体，关系类型上色靠 `TYPE_COLOR` 粗匹配（亲属/师承/交游/举荐），未命中走默认色。
+**历史人物子系统**（`src/figuresPanel.js` + `src/figureGraph.js` + `backend/routes/figures.js`）—— 与地图/学习面板强联动的「人物+关系」维度。sidebar 有「历史人物」搜索框（`#figure-search-input`，debounce 200ms 调 `/api/figures?q=&dynasty=唐`）；选中人物时 `selectFigure(id)` 并发拉 `get/addresses/relations`，三处联动：①`map.showFigureTrajectory` 画一生轨迹；②`learningPanel.showFigureLearning(figure)` 切到 `activeMode='figure'`（与 era/place/event 并列，`onYearChange` 只在 era 模式重渲染，故拖时间轴不破坏人物视图）渲染人物卡 + `#figure-graph` 容器；③`renderFigureGraph` 把 `{nodes,edges}` 画进 G6 —— 渲染时机看容器尺寸：若 `#figure-graph.clientWidth > 0`（panel 已展开）下一帧 rAF 渲染，否则（panel 刚从折叠态展开，grid 列宽 transition 0.2s）`setTimeout(_,240)` 等过渡完成再渲染，避免 G6 拿到 0 宽度画崩。点 G6 节点 → 回调 `selectFigure` 递归切换（双向联动）。`figureGraph.js` 用 **G6 v5**：**务必给 Graph 构造器顶层传 `animation:false`** 关 force 布局的 rAF 动画循环（否则选中人物后持续 ~55ms 长任务卡顿数秒；放 layout 配置里的 `animated:false` 无效）。关系端点 `LIMIT 150` 防名人关系过多拖垮布局。CBDB 数据为繁体，关系类型上色靠 `TYPE_COLOR` 粗匹配（亲属/师承/交游/举荐），未命中走默认色。
 
 ## 数据约定
 

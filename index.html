@@ -23,69 +23,98 @@
 
     <main id="layout">
       <aside id="sidebar">
-        <section>
-          <h3>当前年份</h3>
+        <!-- ① 常驻年份区：永远可见，最重要的当前状态 -->
+        <div class="sidebar-year-box">
           <div id="current-year" class="current-year">741</div>
           <div id="current-era" class="current-era">唐</div>
-        </section>
-        <section>
-          <h3>历史人物</h3>
-          <div class="figure-search-wrap">
-            <input id="figure-search-input" type="text" placeholder="搜索人物，如 李白、杜甫…" autocomplete="off" />
-            <ul id="figure-search-results" class="search-results"></ul>
-          </div>
-          <div class="basemap-hint">选中人物在地图画一生轨迹，侧栏展开关系网</div>
-        </section>
-        <section>
-          <h3>底图对比</h3>
-          <div class="basemap-pick">
-            <label class="basemap-pick-label">左半屏
-              <select id="basemap-left">
-                <option value="streets" selected>街道（今）</option>
-                <option value="satellite">卫星</option>
-                <option value="terrain">地势（晕渲）</option>
-              </select>
-            </label>
-            <label class="basemap-pick-label">右半屏
-              <select id="basemap-right">
-                <option value="streets">街道（今）</option>
-                <option value="satellite" selected>卫星</option>
-                <option value="terrain">地势（晕渲）</option>
-              </select>
-            </label>
-          </div>
-          <div class="basemap-hint">拖中央竖线左右对照</div>
-        </section>
-        <section>
-          <h3>图层</h3>
-          <ul class="layers">
-            <li><label><input type="checkbox" id="chk-histbase" /> 历史栅格底图</label></li>
-            <li><label><input type="checkbox" id="chk-regions" checked /> 疆域 / 政区面</label></li>
-            <li><label><input type="checkbox" id="chk-points" checked /> 政区点</label></li>
-          </ul>
-          <div id="histbase-hint" class="basemap-hint"></div>
-        </section>
-        <section>
-          <h3>图例 / 可信度</h3>
-          <ul id="legend-list" class="legend-list"></ul>
-          <p class="data-note">点数据覆盖相对完整；面数据按朝代覆盖不均，代表断面不等于逐年精确边界。</p>
-        </section>
-        <section>
-          <h3>说明</h3>
-          <ul class="tips">
-            <li>拖动底部<b>时间轴</b>切换不同年份（先秦至清），看行政区划沿革</li>
-            <li><b>面</b>为真实 CHGIS V4 政区面：红棕=府州郡、淡褐=省级、青绿虚线=割据政权、紫虚线=羁縻</li>
-            <li>本批面数据<b>偏中原东南、缺边疆</b>；点为全国 V6 县级点</li>
-            <li>拖动地图中央<b>竖线</b>可古今对照分屏</li>
-            <li>右上角<b>编辑工具</b>可画点/面，完成后可导出</li>
-          </ul>
-        </section>
+        </div>
+
+        <!-- ② Tab 栏：低频内容收进 Tab，不再平铺 -->
+        <nav class="sidebar-tabs" role="tablist" aria-label="功能切换">
+          <button class="tab-btn" role="tab" id="tab-layers"  data-tab="layers"  aria-selected="true"  aria-controls="tab-panel-layers" title="图层与底图">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12,2 22,8.5 12,15 2,8.5"/><polyline points="2,15 12,21.5 22,15"/></svg>
+            <span class="tab-label">图层</span>
+          </button>
+          <button class="tab-btn" role="tab" id="tab-figures" data-tab="figures" aria-selected="false" aria-controls="tab-panel-figures" title="历史人物">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4,21c0-4.4 3.6-8 8-8s8,3.6 8,8"/></svg>
+            <span class="tab-label">人物</span>
+          </button>
+          <button class="tab-btn" role="tab" id="tab-editor" data-tab="editor" aria-selected="false" aria-controls="tab-panel-editor" title="编辑与导出">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3,17.25V21h3.75L17.8,9.94l-3.75-3.75L3,17.25z"/><path d="M20.7,7.04c0.39-0.39 0.39-1.02 0-1.41l-2.34-2.34c-0.39-0.39-1.02-0.39-1.41,0l-1.83,1.83 3.75,3.75 1.83-1.83z"/></svg>
+            <span class="tab-label">编辑</span>
+          </button>
+          <button class="tab-btn" role="tab" id="tab-help"   data-tab="help"   aria-selected="false" aria-controls="tab-panel-help" title="使用说明">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.5,9.5a2.5,2.5 0 1 1 3.5,2.3c-0.8,0.3-1,0.9-1,1.7"/><line x1="12" y1="17.5" x2="12" y2="17.5"/></svg>
+            <span class="tab-label">说明</span>
+          </button>
+        </nav>
+
+        <!-- ③ Tab panel 容器：只显示当前 Tab -->
+        <div class="sidebar-panels">
+          <section id="tab-panel-layers" class="tab-panel" role="tabpanel" aria-labelledby="tab-layers">
+            <div class="panel-sub">图层</div>
+            <ul class="layers">
+              <li><label><input type="checkbox" id="chk-histbase" /> 历史栅格底图</label></li>
+              <li><label><input type="checkbox" id="chk-regions" checked /> 疆域 / 政区面</label></li>
+              <li><label><input type="checkbox" id="chk-points" checked /> 政区点</label></li>
+            </ul>
+            <div id="histbase-hint" class="basemap-hint"></div>
+
+            <div class="panel-sub">底图对比</div>
+            <div class="basemap-pick">
+              <label class="basemap-pick-label">左半屏
+                <select id="basemap-left">
+                  <option value="streets" selected>街道（今）</option>
+                  <option value="satellite">卫星</option>
+                  <option value="terrain">地势（晕渲）</option>
+                </select>
+              </label>
+              <label class="basemap-pick-label">右半屏
+                <select id="basemap-right">
+                  <option value="streets">街道（今）</option>
+                  <option value="satellite" selected>卫星</option>
+                  <option value="terrain">地势（晕渲）</option>
+                </select>
+              </label>
+            </div>
+            <div class="basemap-hint">拖中央竖线左右对照</div>
+
+            <div class="panel-sub">图例 / 可信度</div>
+            <ul id="legend-list" class="legend-list"></ul>
+            <p class="data-note">点数据覆盖相对完整；面数据按朝代覆盖不均，代表断面不等于逐年精确边界。</p>
+          </section>
+
+          <section id="tab-panel-figures" class="tab-panel" role="tabpanel" aria-labelledby="tab-figures" hidden>
+            <div class="panel-sub">历史人物</div>
+            <div class="figure-search-wrap">
+              <input id="figure-search-input" type="text" placeholder="搜索人物，如 李白、杜甫…" autocomplete="off" />
+              <ul id="figure-search-results" class="search-results"></ul>
+            </div>
+            <div class="basemap-hint">选中人物在地图画一生轨迹，右侧展开详情与关系网络。</div>
+          </section>
+
+          <section id="tab-panel-editor" class="tab-panel" role="tabpanel" aria-labelledby="tab-editor" hidden>
+            <!-- editor.js 运行时把导出按钮挂到这里 -->
+          </section>
+
+          <section id="tab-panel-help" class="tab-panel" role="tabpanel" aria-labelledby="tab-help" hidden>
+            <div class="panel-sub">使用说明</div>
+            <ul class="tips">
+              <li>拖动底部<b>时间轴</b>切换不同年份（先秦至清），看行政区划沿革</li>
+              <li><b>面</b>为真实 CHGIS V4 政区面：红棕=府州郡、淡褐=省级、青绿虚线=割据政权、紫虚线=羁縻</li>
+              <li>本批面数据<b>偏中原东南、缺边疆</b>；点为全国 V6 县级点</li>
+              <li>拖动地图中央<b>竖线</b>可古今对照分屏</li>
+              <li>右上角<b>编辑工具</b>可画点/面，完成后可导出</li>
+            </ul>
+          </section>
+        </div>
       </aside>
 
       <div id="map"></div>
       <aside id="learning-panel">
         <div class="learning-head">
           <h2 id="learning-title">学习面板</h2>
+          <button id="learning-toggle" type="button" class="learning-toggle" aria-expanded="true" aria-label="收起或展开学习面板" title="收起/展开">▶</button>
         </div>
         <div id="learning-body"></div>
       </aside>

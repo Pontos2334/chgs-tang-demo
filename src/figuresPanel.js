@@ -29,10 +29,11 @@ async function selectFigure(id) {
     if (!n) toast('该人物暂无可定位的轨迹点');
 
     const graphContainer = showFigureLearning(figure, rel.edges.length);
-    // G6 容器需要已挂载且有尺寸——下一帧渲染
-    requestAnimationFrame(() => {
-      renderFigureGraph(graphContainer, rel, id, (nextId) => selectFigure(nextId));
-    });
+    // G6 容器需已挂载且有尺寸。若学习面板刚从折叠态展开（grid 列宽 transition 0.2s），
+    // 容器此刻 clientWidth 可能为 0 —— 等过渡完成再渲染；否则下一帧即可。
+    const render = () => renderFigureGraph(graphContainer, rel, id, (nextId) => selectFigure(nextId));
+    if (graphContainer && graphContainer.clientWidth > 0) requestAnimationFrame(render);
+    else setTimeout(render, 240);
     // 清除轨迹按钮
     graphContainer?.parentElement.querySelector('#figure-clear-traj')
       ?.addEventListener('click', clearFigureTrajectory);
