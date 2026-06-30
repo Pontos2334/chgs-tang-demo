@@ -6,6 +6,9 @@ import { figures as figuresApi } from './api.js';
 import {
   renderFigureGraph,
   destroyFigureGraph,
+  setLayout,
+  setSelected,
+  setHiddenTypes,
   getRelationCategories,
   categoryOf,
 } from './figureGraph.js';
@@ -72,7 +75,7 @@ async function onNodeSelect(id) {
     toast('加载人物详情失败');
     console.warn('[figuresPage]', e);
   }
-  renderGraph();
+  setSelected(id); // 仅刷选中高亮，不重渲染（保留已展开层级）
 }
 
 /** 从当前网络数据里提取与 figureId 直接相连的邻居，按关系大类分组。
@@ -215,7 +218,7 @@ function renderLegend() {
       if (hiddenTypes.has(cat.key)) hiddenTypes.delete(cat.key);
       else hiddenTypes.add(cat.key);
       renderLegend();
-      renderGraph();
+      setHiddenTypes(hiddenTypes); // 轻量更新边显隐，不重跑布局、不丢展开
     });
     legendEl.appendChild(li);
   });
@@ -302,12 +305,12 @@ export function initFiguresPage() {
     if (!e.target.closest('.fp-search-wrap')) resultsEl.style.display = 'none';
   });
 
-  // 布局切换
+  // 布局切换（切布局但不丢已展开节点）
   layoutBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       layoutType = btn.dataset.layout;
       layoutBtns.forEach((b) => b.classList.toggle('is-active', b === btn));
-      renderGraph();
+      setLayout(layoutType);
     });
   });
 

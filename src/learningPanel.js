@@ -132,7 +132,9 @@ export function showPlaceLearning(properties, note = null) {
   renderPlace(properties, note);
 }
 
-/** 人物模式：渲染人物信息卡 + 关系图容器（容器返回给调用方塞 G6）。 */
+/** 人物模式：渲染人物信息卡 + 轨迹说明 + 关系网络跳转卡片。
+ *  sidebar 不再内嵌 G6 关系图（太卡）；关系网络在全屏独立页 figures.html 查看。
+ *  不再返回 graph 容器。 */
 export function showFigureLearning(figure, relEdgeCount = 0) {
   expandPanel();
   activeMode = 'figure';
@@ -155,11 +157,9 @@ export function showFigureLearning(figure, relEdgeCount = 0) {
       <button class="learn-primary" type="button" id="figure-clear-traj">清除轨迹</button>
     </div>
     <div class="learn-block learn-block--graph">
-      <div class="learn-block-title">关系网络 <span class="notes-count">(${relEdgeCount} 条)</span><a class="learn-link" href="figures.html?id=${encodeURIComponent(figure.id)}" target="_blank" rel="noopener" title="在新页打开大图，支持布局切换与关系类型筛选">全屏网络 ↗</a></div>
-      <div id="figure-graph" class="figure-graph"></div>
-      <p class="learn-muted">节点=人物，边=关系（颜色：红=亲属，蓝=师承，绿=交游，紫=举荐）。点击节点切换该人物。</p>
+      <div class="learn-block-title">关系网络 <span class="notes-count">(${relEdgeCount} 条)</span><a class="learn-link" href="figures.html?id=${encodeURIComponent(figure.id)}" target="_blank" rel="noopener" title="在新页打开关系图谱：支持双击展开次级节点、布局切换、关系类型筛选">全屏网络 ↗</a></div>
+      <p class="learn-muted">关系图谱在全屏页查看：双击节点可展开次级人物关系。</p>
     </div>`;
-  return bodyEl.querySelector('#figure-graph');
 }
 
 export function showEventLearning(eventOrId) {
