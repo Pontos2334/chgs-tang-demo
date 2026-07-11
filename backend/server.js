@@ -3,7 +3,7 @@
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import fastifyMultipart from '@fastify/multipart';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -33,6 +33,22 @@ app.register(figuresRoutes, { prefix: '/api' });
 
 // 健康检查（阶段 0 打通代理用）
 app.get('/api/health', async () => ({ status: 'ok' }));
+
+// 停止服务：网页「停止服务」按钮触发。先回 200，再延时关闭前端 dev 进程与本后端。
+// 延时是为了让响应经 Vite proxy 顺利返回浏览器后再杀进程。生产模式无前端 PID 文件，仅停后端。
+app.post('/api/shutdown', async (_req, reply) => {
+  reply.send({ status: 'shutting down' });
+  setTimeout(() => {
+    // 关闭前端 dev 进程（仅 start.sh 启动的 dev 环境存在该 PID 文件）
+    try {
+      const pidPath = join(__dirname, '..', '.logs', 'frontend.pid');
+      const pid = Number(readFileSync(pidPath, 'utf-8').trim());
+      if (pid) process.kill(pid, 'SIGTERM');
+    } catch { /* 无前端进程或已退出，忽略 */ }
+    // 关闭本后端：优雅关闭连接后退出
+    app.close().catch(() => {}).finally(() => process.exit(0));
+  }, 600);
+});
 
 // 静态托管：图片目录（dev 由 Vite proxy /uploads，生产由这里直出）
 const UPLOADS_DIR = join(__dirname, 'uploads');

@@ -7,6 +7,7 @@ import { initLearningPanel } from './learningPanel.js';
 import { initLegend } from './legend.js';
 import { initFigures } from './figuresPanel.js';
 import { initTabs } from './tabs.js';
+import { initShutdown } from './shutdown.js';
 
 initMap();
 initBasemap(getMap());
@@ -19,6 +20,7 @@ initLayerControl();
 initLegend();
 initTabs();
 loadCustomPoints(); // 从后端恢复自定义点（刷新不丢）
+initShutdown(); // 顶栏「停止服务」按钮
 
 // 所有模块装配完成（含 tang.geojson 静态 import 求值）后移除首屏 loading 遮罩。
 document.getElementById('app-loading')?.remove();

@@ -28,9 +28,9 @@ wait_port() {
 if port_up "$BACKEND_PORT"; then
   echo "后端已在运行 (:$BACKEND_PORT)，跳过"
 else
-  echo "启动后端 (:$BACKEND_PORT)…"
   nohup node "$DIR/backend/server.js" >"$LOG_DIR/backend.log" 2>&1 &
   disown
+  echo $! > "$LOG_DIR/backend.pid"
 fi
 
 # 启动前端
@@ -38,10 +38,10 @@ if port_up "$FRONTEND_PORT"; then
   echo "前端已在运行 (:$FRONTEND_PORT)，跳过"
 else
   echo "启动前端 (:$FRONTEND_PORT)…"
-  nohup npm run dev >"$LOG_DIR/frontend.log" 2>&1 &
+  nohup "$DIR/node_modules/.bin/vite" >"$LOG_DIR/frontend.log" 2>&1 &
   disown
+  echo $! > "$LOG_DIR/frontend.pid"
 fi
-
 # 等待就绪
 wait_port "$BACKEND_PORT"
 wait_port "$FRONTEND_PORT"
