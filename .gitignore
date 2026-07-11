@@ -7,6 +7,9 @@ node_modules/
 # 构建产物
 dist/
 
+# 启动脚本日志
+.logs/
+
 # 后端（笔记/自定义点/图片 API）
 backend/node_modules/
 backend/data/app.db

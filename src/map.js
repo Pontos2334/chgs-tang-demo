@@ -43,7 +43,7 @@ let currentYear = 741;
 // 图层可见性开关（受 sidebar checkbox 控制）。applyYear/applyRecords 增删子 layer 前都会检查，
 // 避免取消勾选后拖动时间轴又把点/面加回。
 let pointsVisible = true;
-let regionsVisible = true;
+let regionsVisible = false;
 const placeFocusListeners = new Set();
 
 export function initMap() {

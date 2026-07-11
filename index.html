@@ -55,7 +55,7 @@
             <div class="panel-sub">图层</div>
             <ul class="layers">
               <li><label><input type="checkbox" id="chk-histbase" /> 历史栅格底图</label></li>
-              <li><label><input type="checkbox" id="chk-regions" checked /> 疆域 / 政区面</label></li>
+              <li><label><input type="checkbox" id="chk-regions" /> 疆域 / 政区面</label></li>
               <li><label><input type="checkbox" id="chk-points" checked /> 政区点</label></li>
             </ul>
             <div id="histbase-hint" class="basemap-hint"></div>
@@ -92,6 +92,10 @@
               <ul id="figure-search-results" class="search-results"></ul>
             </div>
             <div class="basemap-hint">选中人物在地图画一生轨迹，右侧展开详情与关系网络。</div>
+            <a id="figure-fullscreen-link" class="figure-fullscreen-btn" href="figures.html" target="_blank" rel="noopener">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              打开全屏人物关系网络
+            </a>
           </section>
 
           <section id="tab-panel-editor" class="tab-panel" role="tabpanel" aria-labelledby="tab-editor" hidden>

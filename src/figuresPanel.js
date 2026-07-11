@@ -34,6 +34,10 @@ async function selectFigure(id) {
     document.getElementById('figure-clear-traj')
       ?.addEventListener('click', clearFigureTrajectory);
 
+    // 选中人物后，全屏跳转按钮带上 ?id= 直达该人物关系网络
+    const fsLink = document.getElementById('figure-fullscreen-link');
+    if (fsLink) fsLink.href = `figures.html?id=${figure.id}`;
+
     if (input) input.value = figure.name;
     if (results) results.style.display = 'none';
   } catch (e) {
