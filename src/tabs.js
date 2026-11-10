@@ -29,6 +29,7 @@ export function initTabs() {
 
   tabBar.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    e.stopPropagation();
     const cur = buttons.findIndex((b) => b.getAttribute('aria-selected') === 'true');
     const dir = e.key === 'ArrowRight' ? 1 : -1;
     const next = buttons[(cur + dir + buttons.length) % buttons.length];

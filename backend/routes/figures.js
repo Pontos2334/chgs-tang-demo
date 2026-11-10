@@ -1,6 +1,7 @@
 // 历史人物节点关系：人物 / 一生轨迹点 / 一阶关系。
 // 数据来自 CBDB 导入（scripts/import_cbdb_figures.py）。仿 notes 路由的 Fastify plugin 风格。
 import { db } from '../db.js';
+import { findFigures, pageOptions } from '../figureSearch.js';
 
 function figureOut(r) {
   return {
@@ -35,18 +36,10 @@ function addrOut(r) {
 export default async function figuresRoutes(app) {
   // 搜索人物：按中文 name 或 pinyin 模糊匹配。dynasty 可选过滤。
   app.get('/figures', async (req) => {
-    const { q, dynasty } = req.query;
-    const where = [];
-    const vals = {};
-    if (q) {
-      where.push('(name LIKE @q OR pinyin LIKE @q OR (pinyin IS NULL AND name LIKE @q))');
-      vals.q = `%${q}%`;
-    }
-    if (dynasty) { where.push('dynasty = @dynasty'); vals.dynasty = dynasty; }
-    const sql = where.length
-      ? `SELECT * FROM figures WHERE ${where.join(' AND ')} ORDER BY index_year, name LIMIT 50`
-      : `SELECT * FROM figures ORDER BY index_year, name LIMIT 50`;
-    return db.prepare(sql).all(vals).map(figureOut);
+    const page = findFigures(db, req.query);
+    // Keep the original array contract for existing API clients. New clients request page=1.
+    const items = page.items.map(figureOut);
+    return req.query.page === '1' || req.query.paginated === '1' ? { ...page, items } : items;
   });
 
   // 人物详情
@@ -91,15 +84,17 @@ export default async function figuresRoutes(app) {
     const me = db.prepare('SELECT 1 FROM figures WHERE id = ?').get(id);
     if (!me) return reply.code(404).send({ error: 'not found' });
 
+    const { limit, offset } = pageOptions(req.query, 150, 500);
+    const total = db.prepare('SELECT COUNT(*) AS count FROM figure_relations WHERE from_id = ? OR to_id = ?').get(id, id).count;
     const edges = db.prepare(`
       SELECT * FROM figure_relations WHERE from_id = ? OR to_id = ?
       ORDER BY year IS NULL, year, id
-      LIMIT 150
-    `).all(id, id);
+      LIMIT ? OFFSET ?
+    `).all(id, id, limit, offset);
 
     if (!edges.length) {
       const meRow = db.prepare('SELECT * FROM figures WHERE id = ?').get(id);
-      return { nodes: meRow ? [figureOut(meRow)] : [], edges: [] };
+      return { nodes: meRow ? [figureOut(meRow)] : [], edges: [], total, limit, offset, hasMore: false, nextOffset: offset };
     }
 
     // 收集所有涉人物 id（去重）
@@ -110,6 +105,7 @@ export default async function figuresRoutes(app) {
       .all(...idSet).map(figureOut);
 
     return {
+      total, limit, offset, hasMore: offset + edges.length < total, nextOffset: offset + edges.length,
       nodes,
       edges: edges.map((e) => ({
         id: e.id,

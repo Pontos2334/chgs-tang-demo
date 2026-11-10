@@ -1,5 +1,5 @@
 import L from 'leaflet';
-import { setStatus } from './status.js'; // 无依赖叶子模块，import 它不引入循环
+import { setStatus, toast } from './status.js';
 
 // 历史栅格底图：谭其骧《中国历史地图集》分幅图瓦片，按朝代切换。
 //
@@ -24,8 +24,8 @@ const BASEMAP_FOR_DYNASTY = {
   '北宋': null,
   '南宋': null,
   '元':   null,
-  '明':   '/tiles/明/{z}/{x}/{y}.png',   // 示例：自切瓦片路径，待替换为真实源
-  '清':   '/tiles/清/{z}/{x}/{y}.png',
+  '明':   null,
+  '清':   null,
 };
 
 let map;
@@ -60,10 +60,16 @@ export function setBasemapForEra(era) {
     attribution: '谭其骧《中国历史地图集》',
   }).addTo(map);
 
-  // 瓦片到位后清状态；万一瓦片全 404（load 仍会触发），兜底 8 秒后清，避免常驻。
+  // A load event also fires after tile errors; report failure separately.
   setStatus('加载历史底图…');
-  currentBase.once('load', () => setStatus(null));
-  setTimeout(() => setStatus(null), 8000);
+  const requested = currentBase;
+  requested.once('tileerror', () => {
+    if (currentBase !== requested) return;
+    setStatus(null);
+    toast('历史底图未能完整加载，请检查网络或关闭该图层');
+  });
+  requested.once('load', () => { if (currentBase === requested) setStatus(null); });
+  setTimeout(() => { if (currentBase === requested) setStatus(null); }, 8000);
 }
 
 /** 总开关：关时移除并隐藏历史底图；开时按当前朝代重建。 */

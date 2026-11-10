@@ -1,7 +1,7 @@
 import { focusFirstAvailable, onPlaceFocus } from './map.js';
 import { setYear, getCurrentEra, getCurrentYear, onYearChange, onTimelineEventSelect } from './timeline.js';
 import {
-  findPlaceNote,
+  findPlaceNoteForRecord,
   getEraSummary,
   getEventById,
   getEventFocus,
@@ -22,7 +22,7 @@ function expandPanel() {
   if (layoutEl) layoutEl.removeAttribute('data-learn');
   if (toggleEl) {
     toggleEl.setAttribute('aria-expanded', 'true');
-    toggleEl.textContent = '▶';
+    toggleEl.textContent = '收起';
   }
 }
 
@@ -30,7 +30,7 @@ function collapsePanel() {
   if (layoutEl) layoutEl.setAttribute('data-learn', 'collapsed');
   if (toggleEl) {
     toggleEl.setAttribute('aria-expanded', 'false');
-    toggleEl.textContent = '◀';
+    toggleEl.textContent = '展开';
   }
 }
 
@@ -90,7 +90,7 @@ function renderYearButtons(years) {
 }
 
 function renderPlace(properties, explicitNote = null) {
-  const note = explicitNote || findPlaceNote(properties?.name) || findPlaceNote(properties?.modern_name);
+  const note = explicitNote || findPlaceNoteForRecord(properties);
   expandPanel();
   activeMode = 'place';
   titleEl.textContent = note?.title || properties?.name || '地点详情';
@@ -152,8 +152,8 @@ export function showFigureLearning(figure, relEdgeCount = 0) {
     </div>
     ${figure.intro ? `<p class="learn-lead">${esc(figure.intro)}</p>` : ''}
     <div class="learn-block">
-      <div class="learn-block-title">一生轨迹</div>
-      <p class="learn-muted">选中人物的地址点已连成折线标在地图上（绿=起点，红=终点）。可在地图上点序号点查看详情。</p>
+      <div class="learn-block-title">活动轨迹与相关地点</div>
+      <p class="learn-muted">仅连接有明确年份的活动地点；时间不详的地点单独标注，不推断先后顺序。点击地图上的地点查看资料。</p>
       <button class="learn-primary" type="button" id="figure-clear-traj">清除轨迹</button>
     </div>
     <div class="learn-block learn-block--graph">

@@ -46,6 +46,15 @@ export function getRelatedEvents(note) {
   return note.relatedEvents.map((id) => eventsById.get(id)).filter(Boolean);
 }
 
+/** Curated city histories require a matching modern location, not just a shared name. */
+export function findPlaceNoteForRecord(properties) {
+  if (!properties || properties._id != null) return null;
+  const modern = norm(properties.modern_name);
+  if (!modern) return null;
+  const note = findPlaceNote(properties.name);
+  return note?.modernNames?.some(name => modern.includes(norm(name))) ? note : null;
+}
+
 export function searchLearning(query) {
   const q = norm(query);
   if (!q) return [];

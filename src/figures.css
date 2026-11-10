@@ -1,3 +1,4 @@
+@import './ui.css';
 /* ============ 人物网络图谱独立页样式 ============
    只复用 styles.css 顶部 :root 的设计 token（品牌色/米色背景/间距/字号），
    独立写本页布局，不 import 整个 styles.css（避免背入地图页 #app/Leaflet 等无关样式）。 */
@@ -13,7 +14,7 @@
   --c-border:       #ece2d4;
   --c-border-warm:  #d8c4ad;
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px;
-  --fs-xs: 11px; --fs-sm: 12px; --fs-base: 13px; --fs-md: 14px; --fs-lg: 16px; --fs-xl: 18px;
+  --fs-xs: 12px; --fs-sm: 13px; --fs-base: 14px; --fs-md: 15px; --fs-lg: 16px; --fs-xl: 18px;
   --r-sm: 4px; --r-md: 6px;
 }
 
@@ -414,6 +415,62 @@ html, body {
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
-@media (max-width: 980px) {
-  #fp-layout { grid-template-columns: 220px minmax(0, 1fr) 260px; }
+/* Accessible, continuous graph workspace */
+html, body { overflow: hidden; }
+#fp-app { height: 100dvh; }
+#fp-topbar { height: auto; min-height: 76px; padding: 10px 18px; gap: 12px; position: relative; z-index: 1201; }
+.fp-brand { flex-shrink: 0; font-size: 17px; }
+.fp-brand-sub { display: none; }
+.fp-search-wrap { flex: 1 1 400px; min-width: 160px; max-width: 620px; display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px; align-items: center; }
+#fp-dynasty.dynasty-select { width: 100%; margin: 0; min-height: 40px; font-size: 14px; padding: 7px; }
+#fp-search-input { min-height: 40px; font-size: 15px; min-width: 0; }
+.fp-search-wrap .search-clear { top: 20px; }
+.fp-results { grid-column: 1 / -1; max-height: min(55dvh, 440px); }
+.fp-mobile-only { display: none; }
+.fp-back { min-height: 40px; padding: 10px 12px; font-size: 13px; margin-left: auto; }
+#fp-layout { grid-template-columns: 220px minmax(0, 1fr) 320px; }
+.fp-hint { font-size: 13px; line-height: 1.7; }
+.fp-legend label { display: flex; align-items: center; gap: 8px; min-height: 40px; width: 100%; cursor: pointer; }
+.fp-legend input { width: 17px; height: 17px; }
+.fp-legend .lg-count { margin-left: auto; }
+#fp-layouts { flex-wrap: wrap; max-width: calc(100% - 24px); left: 12px; bottom: 12px; }
+.fp-layout-btn { min-height: 38px; }
+.fp-card-sec details summary, .fp-detail-body details summary { cursor: pointer; min-height: 36px; padding: 8px 0; color: var(--c-brand); }
+.fp-detail-body button { min-height: 40px; padding: 7px 12px; cursor: pointer; border: 1px solid var(--c-border-warm); border-radius: 5px; background: #fff; color: var(--c-brand); }
+.fp-detail-body { overflow-wrap: anywhere; }
+.fp-addr-list li { min-height: 32px; }
+.fp-graph-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.fp-async-state { font-size: 14px; line-height: 1.8; color: var(--c-text-muted); }
+.fp-relation-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.fp-relation-actions p { flex-basis: 100%; margin: 0; font-size: 13px; line-height: 1.7; }
+.fp-detail-body details.fp-more { padding: 0; border: 0; background: transparent; }
+@media (max-width: 1200px) and (min-width: 1001px) {
+  #fp-layout { grid-template-columns: 190px minmax(0, 1fr) 280px; }
+  #fp-side, #fp-detail { padding: 12px; }
+}
+@media (max-width: 1000px) {
+  #fp-topbar { display: grid; grid-template-columns: 1fr auto auto auto auto; gap: 6px; min-height: 112px; padding: 8px 10px; }
+  .fp-brand { font-size: 16px; grid-column: 1; min-width: 0; }
+  .fp-mobile-only { display: block; padding: 6px 9px; font-size: 13px; }
+  .fp-search-wrap { grid-column: 1 / -1; grid-row: 2; width: 100%; max-width: none; }
+  .fp-back { padding: 8px; min-height: 40px; font-size: 12px; }
+  .app-menu { margin: 0; font-size: 12px; }
+  .app-menu > summary { padding: 10px 7px; }
+  #fp-layout { grid-template-columns: minmax(0, 1fr); }
+  #fp-side, #fp-detail { display: none; position: fixed; top: 112px; bottom: 0; height: auto; width: min(360px, calc(100vw - 28px)); padding: 18px; z-index: 1210; box-shadow: 0 0 24px #0004; }
+  #fp-side { left: 0; }
+  #fp-detail { right: 0; }
+  #fp-app[data-panel="filters"] #fp-side, #fp-app[data-panel="detail"] #fp-detail { display: block; }
+  #fp-backdrop { top: 112px; }
+  #fp-canvas-wrap { grid-column: 1; grid-row: 1; }
+  #fp-layouts { bottom: 14px; }
+}
+@media (max-width: 420px) {
+  #fp-topbar { grid-template-columns: 1fr auto auto auto; }
+  .fp-brand { grid-column: 1 / 3; }
+  .fp-back { grid-column: 1; grid-row: 3; text-align: center; }
+  #fp-filter-toggle, #fp-detail-toggle { grid-row: 3; }
+  #fp-topbar .app-menu { grid-column: 4; grid-row: 3; }
+  #fp-topbar { min-height: 156px; }
+  #fp-side, #fp-detail, #fp-backdrop { top: 156px; }
 }

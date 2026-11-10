@@ -36,3 +36,7 @@ __pycache__/
 .vscode/
 *.swp
 public/regions.bak/
+
+# Automated browser test artifacts
+/test-results/
+/playwright-report/

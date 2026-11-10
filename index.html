@@ -11,15 +11,19 @@
 <body>
   <div id="app">
     <!-- 首屏加载遮罩：tang.geojson（~2.7MB）静态 import 期间显示，init 完由 main.js 移除 -->
-    <div id="app-loading"><div class="spinner"></div><div class="loading-text">正在加载历史地图…</div></div>
+    <div id="app-loading" role="status" aria-live="polite"><div class="spinner"></div><div class="loading-text">正在加载历史地图…</div><button class="loading-retry toolbar-btn" type="button" hidden>重新加载</button></div>
 
     <header id="topbar">
+      <button id="sidebar-toggle" class="toolbar-btn mobile-only" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="打开功能面板">☰ 功能</button>
       <div class="brand">中国历史地图 <span class="brand-sub">CHGS Demo</span></div>
       <div class="search-wrap">
-        <input id="search-input" type="text" placeholder="搜索古地名 / 今名，如 幽州、北京…" autocomplete="off" />
+        <input id="search-input" type="search" aria-label="搜索历史地名或今名" placeholder="搜索古地名 / 今名，如 幽州、北京…" autocomplete="off" />
         <ul id="search-results" class="search-results"></ul>
       </div>
-      <button id="stop-service-btn" class="stop-btn" type="button" title="停止后端与前端服务">⏻ 停止服务</button>
+      <details class="app-menu"><summary aria-label="更多操作">更多 ▾</summary><div class="app-menu-body">
+        <button id="map-share-view" type="button">复制当前视图链接</button>
+        <button id="stop-service-btn" class="stop-btn" type="button" title="停止后端与前端服务">⏻ 停止服务</button>
+      </div></details>
     </header>
 
     <main id="layout">
@@ -62,6 +66,7 @@
             <div id="histbase-hint" class="basemap-hint"></div>
 
             <div class="panel-sub">底图对比</div>
+            <label class="comparison-switch"><input id="map-compare" type="checkbox" /> 开启左右分屏对比</label>
             <div class="basemap-pick">
               <label class="basemap-pick-label">左半屏
                 <select id="basemap-left">
@@ -92,7 +97,7 @@
               <input id="figure-search-input" type="text" placeholder="搜索人物，如 李白、杜甫…" autocomplete="off" />
               <ul id="figure-search-results" class="search-results"></ul>
             </div>
-            <div class="basemap-hint">选中人物在地图画一生轨迹，右侧展开详情与关系网络。</div>
+            <div class="basemap-hint">选中人物查看有年代的活动轨迹与时间不详的相关地点，再打开关系网络。</div>
             <a id="figure-fullscreen-link" class="figure-fullscreen-btn" href="figures.html" target="_blank" rel="noopener">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
               打开全屏人物关系网络
@@ -109,14 +114,21 @@
               <li>拖动底部<b>时间轴</b>切换不同年份（先秦至清），看行政区划沿革</li>
               <li><b>面</b>为真实 CHGIS V4 政区面：红棕=府州郡、淡褐=省级、青绿虚线=割据政权、紫虚线=羁縻</li>
               <li>本批面数据<b>偏中原东南、缺边疆</b>；点为全国 V6 县级点</li>
-              <li>拖动地图中央<b>竖线</b>可古今对照分屏</li>
-              <li>右上角<b>编辑工具</b>可画点/面，完成后可导出</li>
+              <li>开启<b>左右分屏对比</b>后，拖中央竖线比较两种底图</li>
+              <li>在<b>编辑</b>中创建自定义地点，保存后可导出或备份</li>
             </ul>
           </section>
         </div>
       </aside>
 
-      <div id="map"></div>
+      <section class="map-stage" aria-label="历史地图工作区">
+        <div id="map" tabindex="0" aria-label="历史地图；聚焦后用左右键微调年份"></div>
+        <div class="map-actions" aria-label="地图操作">
+          <button id="map-reset-view" type="button" title="回到全国视野">全国</button>
+          <button id="map-focus-selected" type="button" title="回到选中地点">选中地点</button>
+          <button id="learning-open-btn" type="button" aria-controls="learning-panel" aria-expanded="true">详情</button>
+        </div>
+      </section>
       <aside id="learning-panel">
         <div class="learning-head">
           <h2 id="learning-title">学习面板</h2>
@@ -135,8 +147,9 @@
     </footer>
   </div>
 
-  <div id="toast"></div>
+  <button id="sidebar-backdrop" class="drawer-backdrop" type="button" aria-label="关闭功能面板" hidden></button>
+  <div id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="/src/main.js"></script>
+  <script type="module" src="/src/bootstrap.js"></script>
 </body>
 </html>

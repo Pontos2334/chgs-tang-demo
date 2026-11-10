@@ -32,6 +32,7 @@ const DEFAULT_CATEGORY = { key: 'other', label: '其他', color: '#9ca3af', keyw
 export function categoryOf(type) {
   if (!type) return DEFAULT_CATEGORY;
   const t = String(type);
+  if (/師|师|弟子|門生|门生|受業|受业|傳授|传授/.test(t)) return CATEGORIES.find(cat => cat.key === 'teacher');
   for (const cat of CATEGORIES) {
     if (cat.keywords.some((k) => t.includes(k))) return cat;
   }
@@ -45,6 +46,10 @@ export function getRelationCategories() {
 
 // ---- 持久化图谱状态 ----
 let graph = null;
+let graphReady = Promise.resolve();
+let generation = 0;
+let dataNodes = new Map(), dataEdges = new Map(), relationPages = new Map();
+const loadingIds = new Set();
 let nodeDepth = new Map();         // id -> 层级（focal=0，1 阶邻居=1，展开引入=父+1）
 let expandedChildren = new Map();  // id -> Set(childId) 该节点展开时引入的子节点
 let expandedSet = new Set();       // 已展开的节点 id（视觉虚线）
@@ -55,9 +60,15 @@ let state = {                      // 当前渲染上下文
 
 function edgeColor(type) { return categoryOf(type).color; }
 function edgeKey(from, to, type) { return `${from}|${to}|${type}`; }
+async function redraw() {
+  const instance = graph;
+  await graphReady;
+  if (instance && graph === instance) await instance.draw();
+}
 
 /** 销毁当前图（切换人物 / 离开页面时调用）。 */
 export function destroyFigureGraph() {
+  generation++;
   if (graph) {
     try { graph.destroy(); } catch { /* ignore */ }
     graph = null;
@@ -66,6 +77,7 @@ export function destroyFigureGraph() {
   expandedChildren.clear();
   expandedSet.clear();
   edgeKeySet.clear();
+  dataNodes.clear(); dataEdges.clear(); relationPages.clear(); loadingIds.clear();
   state = { container: null, onNodeClick: null, options: {}, focusId: null, selectedId: null };
 }
 
@@ -136,8 +148,8 @@ function pickLayout(layoutType) {
 function buildGraph(container, g6Nodes, g6Edges, layoutType) {
   const parent = container.parentElement;
   // 首次渲染可能早于 CSS 高度链完成（容器 clientHeight=0），回退到父级/视口，避免 G6 拿到 0 画崩。
-  const w = container.clientWidth || parent?.clientWidth || (window.innerWidth - 600) || 600;
-  const h = container.clientHeight || parent?.clientHeight || (window.innerHeight - 56) || 400;
+  const w = container.clientWidth || parent?.clientWidth || Math.max(300, window.innerWidth - 600);
+  const h = container.clientHeight || parent?.clientHeight || Math.max(240, window.innerHeight - 56);
   graph = new Graph({
     container, width: w, height: h,
     autoFit: 'view',
@@ -212,10 +224,11 @@ function buildGraph(container, g6Nodes, g6Edges, layoutType) {
   graph.on('node:dblclick', (evt) => {
     const id = evt?.target?.id;
     if (id == null) return;
-    toggleExpand(Number(id));
+    toggleExpand(Number(id)).catch(() => state.options?.onError?.('关系加载失败，请重试'));
   });
 
-  graph.render().then(() => fitWithPadding()).catch((e) => console.warn('[figureGraph] render 失败:', e));
+  const instance = graph;
+  graphReady = graph.render().then(() => { if (graph === instance) fitWithPadding(); }).catch((e) => { console.warn('[figureGraph] render 失败:', e); if (graph === instance) state.options?.onError?.('关系图渲染失败，请重新选择人物'); });
 }
 
 /** fitView 适应视口；节点很多时再缩小一档，留出呼吸空间。 */
@@ -235,6 +248,9 @@ export function renderFigureGraph(container, data, focusId, onNodeClick, options
   if (!nodes.length || !container) return false;
 
   state = { container, onNodeClick, options, focusId, selectedId: options.selectedId ?? focusId };
+  nodes.forEach(n => dataNodes.set(Number(n.id), n));
+  edges.forEach(e => dataEdges.set(edgeKey(e.from, e.to, e.type), e));
+  relationPages.set(Number(focusId), { total: data.total ?? edges.length, nextOffset: data.nextOffset ?? edges.length, hasMore: !!data.hasMore });
   const hidden = options.hiddenTypes instanceof Set ? options.hiddenTypes : new Set();
 
   // 焦点 depth=0，其余初始节点 depth=1
@@ -252,7 +268,33 @@ export function renderFigureGraph(container, data, focusId, onNodeClick, options
   }
 
   buildGraph(container, g6Nodes, g6Edges, options.layout || 'force');
+  notifyDataChange();
   return true;
+}
+
+export function getGraphData() {
+  return { nodes: [...dataNodes.values()], edges: [...dataEdges.values()], expandedIds: [...expandedSet], pages: Object.fromEntries(relationPages) };
+}
+function notifyDataChange() { state.options?.onDataChange?.(getGraphData()); }
+export function isNodeExpanded(id) { return expandedSet.has(Number(id)); }
+export function relationPageFor(id) { return relationPages.get(Number(id)); }
+export function resizeFigureGraph() {
+  const container = state.container;
+  if (graph && container?.clientWidth > 0 && container?.clientHeight > 0) graph.resize(container.clientWidth, container.clientHeight);
+}
+
+export function getGraphSession() {
+  return { ...getGraphData(), focusId: state.focusId, selectedId: state.selectedId, depths: [...nodeDepth], children: [...expandedChildren].map(([id, children]) => [id, [...children]]) };
+}
+export function restoreGraphSession(saved) {
+  if (!graph || !saved || saved.focusId !== state.focusId) return;
+  nodeDepth = new Map(saved.depths || []);
+  expandedChildren = new Map((saved.children || []).map(([id, children]) => [id, new Set(children)]));
+  expandedSet = new Set(saved.expandedIds || []);
+  relationPages = new Map(Object.entries(saved.pages || {}).map(([id, page]) => [Number(id), page]));
+  graph.updateNodeData([...dataNodes].map(([id, n]) => toG6Node(id, n, nodeDepth.get(id) ?? 1)));
+  redraw().catch(() => {});
+  notifyDataChange();
 }
 
 /** 展开/收起切换（绑定到 node:dblclick）。 */
@@ -264,19 +306,35 @@ export async function toggleExpand(id) {
 
 /** 展开某节点：拉它的 1 阶关系，把新邻居并入图（depth=父+1），重跑布局。 */
 export async function expandNode(id) {
-  if (!graph || expandedSet.has(id)) return;
+  return mergeRelationPage(id, false);
+}
+export async function loadMoreRelations(id) {
+  return mergeRelationPage(id, true);
+}
+async function mergeRelationPage(id, more) {
+  id = Number(id);
+  if (!graph || loadingIds.has(id) || (!more && expandedSet.has(id))) return;
+  const page = relationPages.get(id);
+  if (more && !page?.hasMore) return;
+  const currentGeneration = generation;
+  loadingIds.add(id);
   let rel;
   try {
-    rel = await figuresApi.relations(id);
+    rel = await figuresApi.relations(id, { offset: more ? page.nextOffset : 0 });
   } catch (e) {
     console.warn('[figureGraph] 拉取关系失败:', e);
-    return;
+    throw e;
+  } finally {
+    if (currentGeneration === generation) loadingIds.delete(id);
   }
-  if (!rel || !rel.nodes) return;
+  if (!rel || !rel.nodes || currentGeneration !== generation || !graph) return;
+  relationPages.set(id, { total: rel.total ?? rel.edges?.length ?? 0, nextOffset: rel.nextOffset ?? rel.edges?.length ?? 0, hasMore: !!rel.hasMore });
+  rel.nodes.forEach(n => dataNodes.set(Number(n.id), n));
+  (rel.edges || []).forEach(e => dataEdges.set(edgeKey(e.from, e.to, e.type), e));
 
   const parentDepth = nodeDepth.get(id);
   const childDepth = parentDepth == null ? 1 : parentDepth + 1;
-  const introduced = new Set();
+  const introduced = new Set(expandedChildren.get(id) || []);
   const newNodes = [];
   for (const n of rel.nodes) {
     const nid = Number(n.id);
@@ -309,6 +367,9 @@ export async function expandNode(id) {
   }
   if (newEdges.length) graph.addEdgeData(newEdges);
   graph.updateNodeData([{ id: String(id), data: { expanded: true } }]); // 父节点标「已展开」虚线
+  notifyDataChange();
+  await redraw();
+  if (currentGeneration !== generation || !graph) return;
   await graph.layout();
   fitWithPadding();
 }
@@ -317,7 +378,7 @@ export async function expandNode(id) {
 export async function collapseNode(id) {
   if (!graph || !expandedSet.has(id)) return;
   const removeIds = collectDescendants(id);
-  if (!removeIds.size) { expandedSet.delete(id); expandedChildren.delete(id); return; }
+  if (!removeIds.size) { expandedSet.delete(id); expandedChildren.delete(id); graph.updateNodeData([{ id: String(id), data: { expanded: false } }]); notifyDataChange(); await redraw(); return; }
 
   // 移除连向被删节点的所有边
   const allEdges = graph.getEdgeData();
@@ -326,6 +387,7 @@ export async function collapseNode(id) {
     if (removeIds.has(Number(ed.source)) || removeIds.has(Number(ed.target))) {
       removeEdgeIds.push(ed.id);
       edgeKeySet.delete(edgeKey(ed.source, ed.target, ed.data?.type));
+      dataEdges.delete(edgeKey(ed.source, ed.target, ed.data?.type));
     }
   }
   if (removeEdgeIds.length) graph.removeEdgeData(removeEdgeIds);
@@ -334,10 +396,13 @@ export async function collapseNode(id) {
     nodeDepth.delete(rid);
     expandedSet.delete(rid);
     expandedChildren.delete(rid);
+    dataNodes.delete(rid); relationPages.delete(rid);
   }
   expandedSet.delete(id);
   expandedChildren.delete(id);
   graph.updateNodeData([{ id: String(id), data: { expanded: false } }]);
+  notifyDataChange();
+  await redraw();
   await graph.layout();
   fitWithPadding();
 }
@@ -372,6 +437,7 @@ export function setSelected(id) {
   if (prev != null && String(prev) !== String(id)) upd.push({ id: String(prev), data: { selected: false } });
   if (id != null) upd.push({ id: String(id), data: { selected: true } });
   if (upd.length) graph.updateNodeData(upd);
+  redraw().catch(() => {});
 }
 
 /** 按关系大类隐藏/显示边（图例勾选用，不重跑布局、不丢展开）。 */
@@ -384,4 +450,5 @@ export function setHiddenTypes(hiddenSet) {
     data: { hidden: hiddenSet.has(categoryOf(ed.data?.type).key) },
   }));
   if (upd.length) graph.updateEdgeData(upd);
+  redraw().catch(() => {});
 }

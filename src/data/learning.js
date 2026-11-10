@@ -101,6 +101,7 @@ export const events = [
 export const placeNotes = {
   changan: {
     title: '长安',
+    modernNames: ['西安'],
     matchNames: ['长安', '长安县'],
     preferredName: '长安县',
     summary: '长安长期是关中政治中心，汉唐时期尤其重要。唐长安既是帝国都城，也是东亚城市与礼制秩序的代表。',
@@ -114,6 +115,7 @@ export const placeNotes = {
   },
   luoyang: {
     title: '洛阳',
+    modernNames: ['洛阳'],
     matchNames: ['洛阳', '洛阳县'],
     preferredName: '洛阳县',
     summary: '洛阳位于河洛地区，是多朝都城或陪都。它连接关中、华北与江淮交通，是理解隋唐国家空间的重要节点。',
@@ -127,6 +129,7 @@ export const placeNotes = {
   },
   beijing: {
     title: '北京地区沿革',
+    modernNames: ['北京'],
     matchNames: ['北京', '蓟', '蓟州', '幽州', '燕京', '中都', '大都', '北平'],
     preferredName: '通州',
     summary: '北京地区的历史名称多次变化。当前点数据中更容易通过蓟州、渔阳、北平等地名定位，学习时应把“北京”理解为一个区域沿革入口。',
@@ -140,6 +143,7 @@ export const placeNotes = {
   },
   kaifeng: {
     title: '开封 / 汴梁',
+    modernNames: ['开封'],
     matchNames: ['开封', '汴梁', '东京', '祥符县', '浚仪县', '开封县'],
     preferredName: '祥符县',
     summary: '开封在北宋时期为东京，是北宋政治和经济中心。靖康之变后，宋代政治中心南移到临安。',
@@ -153,6 +157,7 @@ export const placeNotes = {
   },
   linan: {
     title: '临安 / 杭州',
+    modernNames: ['杭州'],
     matchNames: ['临安', '杭州', '钱塘县', '余杭县'],
     preferredName: '钱塘县',
     summary: '南宋定都临安，今杭州一带成为王朝政治中心。地图学习时可通过钱塘县定位南宋临安区域。',
@@ -165,6 +170,7 @@ export const placeNotes = {
   },
   jiankang: {
     title: '建康 / 南京',
+    modernNames: ['南京'],
     matchNames: ['建康', '南京', '建康县', '建业县', '建邺县', '江宁县', '秣陵县'],
     preferredName: '建康县',
     summary: '建康是六朝政治中心，体现了中国古代政治重心向江南扩展的长期趋势。',
@@ -177,6 +183,7 @@ export const placeNotes = {
   },
   chengdu: {
     title: '成都',
+    modernNames: ['成都'],
     matchNames: ['成都', '成都县', '成都府'],
     preferredName: '成都县',
     summary: '成都平原是西南地区最重要的政治和经济中心之一，三国蜀汉、唐宋西南治理都与成都密切相关。',
@@ -189,6 +196,7 @@ export const placeNotes = {
   },
   guangzhou: {
     title: '广州',
+    modernNames: ['广州'],
     matchNames: ['广州', '番禺县', '南海县'],
     preferredName: '南海县',
     summary: '广州所在的岭南地区长期是南海交通与岭南治理中心，适合观察中原王朝向南方海域的连接。',
@@ -201,6 +209,7 @@ export const placeNotes = {
   },
   dunhuang: {
     title: '敦煌',
+    modernNames: ['敦煌'],
     matchNames: ['敦煌', '敦煌县', '沙州'],
     preferredName: '敦煌县',
     summary: '敦煌位于河西走廊西端，是丝绸之路、边郡治理和佛教艺术传播的重要节点。',

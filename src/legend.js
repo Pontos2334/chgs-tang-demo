@@ -18,13 +18,14 @@ function updateBasemapHint(era = getCurrentEra()) {
   if (!checkbox || !hint) return;
   const available = hasBasemap(era);
   checkbox.disabled = !available;
+  checkbox.setAttribute('aria-describedby', hint.id);
   if (!available) {
     checkbox.checked = false;
     setBasemapEnabled(false);
   }
   hint.textContent = available
     ? `当前「${era}」有历史栅格底图，可叠加查看。`
-    : `当前「${era}」尚未接入历史栅格底图；可继续使用矢量点/面学习。`;
+    : `当前「${era}」尚未安装历史栅格底图，因此此项不可选；政区点、疆域/政区面仍可使用。`;
 }
 
 export function initLegend() {

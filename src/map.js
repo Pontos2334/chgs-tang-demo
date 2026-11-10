@@ -4,6 +4,7 @@ import tangData from './data/tang.geojson';
 import { setStatus, toast } from './status.js';
 import { customPoints } from './api.js';
 import { fingerprintOf } from './fingerprint.js';
+import { cleanExportProperties, existsInYear, normalizeHistoricalYear, placeKey, prepareTrajectory, rankPlaceRecords } from './mapUx.js';
 // 运行期才调用 setYear（用户点 popup 里的「跳转到存在时间」按钮时），
 // 故与 timeline.js 的循环 import 在求值期无副作用，安全。
 import { setYear as jumpToYear, getCurrentYear } from './timeline.js';
@@ -33,24 +34,70 @@ let leftLayer, rightLayer, sideBySideCtrl;
 const REGIONS_DIR = '/regions';
 
 let map;
-let pointLayer;     // 历史政区点（静态 import，参与时间过滤）
-let regionLayer;    // 历史疆域/政区面（按朝代 fetch，参与时间过滤）
 let editLayer;      // 用户用编辑器新建的图层
-let pointLayers = [];   // pointLayer 内子 layer 引用，便于过滤
-let regionLayers = [];  // regionLayer 内子 layer 引用
-let loadedEras = new Set();  // 已 fetch 的朝代，防重复加载
+let pointLayers = [];
+let regionLayers = [];
+const regionData = new Map();
+const regionRequests = new Map();
+const regionFailures = new Map();
+const builtRegionEras = new Set();
+const regionLayerKeys = new Set();
 let currentYear = 741;
 // 图层可见性开关（受 sidebar checkbox 控制）。applyYear/applyRecords 增删子 layer 前都会检查，
 // 避免取消勾选后拖动时间轴又把点/面加回。
 let pointsVisible = true;
 let regionsVisible = false;
 const placeFocusListeners = new Set();
+const VIEW_STORAGE_KEY = 'history-map:view:v1';
+let initialState;
+let comparisonEnabled = false;
+let selectedPlaceKey = null;
+let stateTimer = null;
+let mapResizeObserver;
+
+function readInitialState() {
+  let stored = {};
+  try { stored = JSON.parse(localStorage.getItem(VIEW_STORAGE_KEY) || '{}') || {}; } catch { /* storage may be unavailable */ }
+  const params = new URLSearchParams(window.location.search);
+  const value = (key, fallback) => params.has(key) ? params.get(key) : stored[key] ?? fallback;
+  const number = (key, fallback, min, max) => {
+    const n = Number(value(key, fallback));
+    return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+  };
+  return {
+    year: normalizeHistoricalYear(value('year', 741)) || 741,
+    lat: number('lat', 36, -85, 85), lng: number('lng', 110, -180, 180), zoom: number('zoom', 4, 2, 18),
+    left: Object.hasOwn(BASEMAP_STYLES, value('left', 'streets')) ? value('left', 'streets') : 'streets',
+    right: Object.hasOwn(BASEMAP_STYLES, value('right', 'satellite')) ? value('right', 'satellite') : 'satellite',
+    points: !['0', false].includes(value('points', true)), regions: ['1', true].includes(value('regions', false)),
+    split: ['1', true].includes(value('split', false)), place: value('place', null), restoreSelection: params.has('place'),
+  };
+}
+
+export function getInitialYear() { return initialState?.year || 741; }
+
+export function getMapViewState() {
+  const center = map?.getCenter();
+  return { year: currentYear, lat: center?.lat ?? 36, lng: center?.lng ?? 110, zoom: map?.getZoom() ?? 4, left: leftStyle, right: rightStyle, points: pointsVisible, regions: regionsVisible, split: comparisonEnabled, place: selectedPlaceKey };
+}
+
+function saveViewState() {
+  clearTimeout(stateTimer);
+  stateTimer = setTimeout(() => { try { localStorage.setItem(VIEW_STORAGE_KEY, JSON.stringify(getMapViewState())); } catch { /* browsing still works without storage */ } }, 250);
+}
 
 export function initMap() {
-  map = L.map('map', { center: [36, 110], zoom: 4, zoomControl: true });
+  initialState = readInitialState();
+  currentYear = initialState.year;
+  pointsVisible = initialState.points;
+  regionsVisible = initialState.regions;
+  leftStyle = initialState.left;
+  rightStyle = initialState.right;
+  selectedPlaceKey = initialState.place;
+  map = L.map('map', { center: [initialState.lat, initialState.lng], zoom: initialState.zoom, zoomControl: true, minZoom: 2 });
   // 左右半屏各自按所选风格创建底图（默认街道｜卫星）。任一侧可由 sidebar 切换器独立更换。
   leftLayer = L.tileLayer(BASEMAP_STYLES[leftStyle].url, BASEMAP_STYLES[leftStyle].opt).addTo(map);
-  rightLayer = L.tileLayer(BASEMAP_STYLES[rightStyle].url, BASEMAP_STYLES[rightStyle].opt).addTo(map);
+  rightLayer = L.tileLayer(BASEMAP_STYLES[rightStyle].url, BASEMAP_STYLES[rightStyle].opt);
 
   editLayer = L.layerGroup().addTo(map);
 
@@ -59,10 +106,8 @@ export function initMap() {
   map.createPane('regions');
   map.getPane('regions').style.zIndex = 380;
 
-  regionLayer = L.layerGroup({ pane: 'regions' }).addTo(map);
-
-  pointLayer = L.geoJSON(tangData, {
-    // 只渲染点；面（如有混入）交给 regionLayer。
+  L.geoJSON(tangData, {
+    // Only point records belong to this dataset; region data loads separately.
     filter: (f) => f.geometry && f.geometry.type === 'Point',
     pointToLayer: (f, ll) => L.circleMarker(ll, { ...styleFor(f.properties), radius: radiusFor(f.properties) }),
     onEachFeature: (f, layer) => {
@@ -71,14 +116,33 @@ export function initMap() {
       layer.feature.properties._fingerprint = fingerprintOf(f);
       layer.bindPopup(popupHtml(f.properties));
       layer.on('click', () => notifyPlaceFocus(layer.feature.properties, { source: 'map' }));
+      layer.on('mouseover', () => bindLabel(layer));
+      layer.on('mouseout', scheduleLabelRefresh);
     },
-  }).addTo(map);
+  });
 
   // 分屏对比控件：左｜右各自所选底图（默认街道｜卫星）。历史地名标注全图叠加其上。
-  sideBySideCtrl = L.control.sideBySide([leftLayer], [rightLayer]).addTo(map);
+  setComparisonEnabled(initialState.split);
 
   // 缩放/平移停止后按视口刷新 permanent 标签（moveend 天然低频）
   map.on('zoomend moveend', refreshLabels);
+  map.on('moveend zoomend', saveViewState);
+  applyYear(currentYear);
+  for (const [id, value] of [['chk-points', pointsVisible], ['chk-regions', regionsVisible], ['basemap-left', leftStyle], ['basemap-right', rightStyle], ['map-compare', comparisonEnabled]]) {
+    const control = document.getElementById(id);
+    if (control) { if (typeof value === 'boolean') control.checked = value; else control.value = value; }
+  }
+  if (typeof ResizeObserver !== 'undefined') {
+    mapResizeObserver = new ResizeObserver(() => requestAnimationFrame(() => map.invalidateSize({ pan: false })));
+    mapResizeObserver.observe(document.getElementById('map'));
+  }
+  document.getElementById('map-compare')?.addEventListener('change', (event) => setComparisonEnabled(event.target.checked));
+  document.getElementById('map-reset-view')?.addEventListener('click', resetMapView);
+  document.getElementById('map-focus-selected')?.addEventListener('click', focusSelectedPlace);
+  document.getElementById('map-share-view')?.addEventListener('click', shareMapView);
+  window.addEventListener('pagehide', () => { try { localStorage.setItem(VIEW_STORAGE_KEY, JSON.stringify(getMapViewState())); } catch { /* optional persistence */ } });
+  if (initialState.restoreSelection && initialState.place?.startsWith('history:')) setTimeout(() => focusPlace(initialState.place, { source: 'restore' }), 0);
+  if (initialState.restoreSelection && initialState.place?.startsWith('region:')) setTimeout(() => restoreRegionSelection(initialState.place), 0);
 
   return map;
 }
@@ -154,7 +218,10 @@ function radiusFor(p) {
   }
 }
 
-function popupHtml(p) {
+function esc(value) { return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]); }
+
+function popupHtml(properties) {
+  const p = Object.fromEntries(Object.entries(properties).map(([key, value]) => [key, esc(value)]));
   const label = p.kind === 'territory' ? '疆域面'
     : p.kind === 'province' ? '省级面'
     : p.kind === 'prefecture_polygon' ? '府州郡面'
@@ -165,7 +232,7 @@ function popupHtml(p) {
     <div class="popup-title">${p.name}${label && p.type ? ` · ${p.type}` : (label ? ` · ${label}` : '')}</div>
     <table class="prop-table">
       <tr><td>今地</td><td>${p.modern_name || '—'}</td></tr>
-      <tr><td>起止</td><td>${p.start_year} – ${p.end_year}</td></tr>
+      <tr><td>起止</td><td>${formatJumpYear(properties.start_year)} – ${formatJumpYear(properties.end_year)}</td></tr>
       <tr><td>类型</td><td>${p.kind || p.type || '—'}</td></tr>
       ${p.dynasty ? `<tr><td>朝代</td><td>${p.dynasty}</td></tr>` : ''}
       ${p.note ? `<tr><td valign="top">注</td><td>${p.note}</td></tr>` : ''}
@@ -205,10 +272,16 @@ function buildCustomPopup(p) {
   delBtn.textContent = '删除';
   delBtn.addEventListener('click', async () => {
     if (!confirm(`删除「${p.name}」及其所有笔记/图片？`)) return;
-    await customPoints.remove(p._id);
-    removeCustomPoint(p._id);
-    map.closePopup();
-    toast('已删除');
+    delBtn.disabled = true;
+    try {
+      await customPoints.remove(p._id);
+      removeCustomPoint(p._id);
+      map.closePopup();
+      toast('已删除');
+    } catch (error) {
+      delBtn.disabled = false;
+      toast(error.message || '删除失败，请检查连接后重试');
+    }
   });
 
   bar.append(editBtn, delBtn);
@@ -230,19 +303,17 @@ function buildFocusPopup(p) {
   btn.textContent = inRange
     ? `跳转到 ${formatJumpYear(p.start_year)}（设治）`
     : `跳转到存在时间 ${formatJumpYear(p.start_year)} – ${formatJumpYear(p.end_year)}`;
-  btn.addEventListener('click', () => jumpToYear(target));
   wrap.appendChild(btn);
   return wrap;
 }
 
 function formatJumpYear(y) {
+  if (y == null || String(y).trim() === '' || !Number.isFinite(Number(y))) return '年代未详';
   return y < 0 ? `前${-y}年` : `${y}年`;
 }
 
 // 县级地名标签出现的缩放阈值；州郡都城等高级政区按视口显示，县类放大到此级 + 视口内才显示。
 const COUNTY_ZOOM = 8;
-// 视口内县类点超过此数则整体不显县名（避免拥挤与按遍历顺序的南北偏向）。
-const LOW_LABEL_MAX = 120;
 // 县类 type（数量大，按缩放+视口控制）；其余点 type（州/郡/府/都城/羁縻州/赕/部/诏/国…）算高级。
 const COUNTY_TYPES = new Set(['县', '城', '羁縻县', 'county', '侯国', '厅']);
 
@@ -267,7 +338,7 @@ function labelLevelOf(layer) {
 }
 function bindLabel(layer) {
   if (layer.getTooltip()) return;
-  layer.bindTooltip(String(layer.feature.properties.name), {
+  layer.bindTooltip(esc(layer.feature.properties.name), {
     permanent: true, direction: 'top',
     className: `map-label map-label-${labelLevelOf(layer)}`, opacity: 1,
   });
@@ -276,14 +347,10 @@ function inViewport(layer) {
   const ll = layer.getLatLng ? layer.getLatLng() : layer.getBounds().getCenter();
   return map.getBounds().pad(0.1).contains(ll);
 }
-/** 仅对当前可见 + 视口内 + 级别达标的「点」维护 permanent 标签。
- *  不再用全局计数顺序截断（会按 pointLayers 数据顺序偏袒北方点）；改为：
- *  high（州郡都城等，数量少）全部显示；low（县类）仅当视口内县点数 ≤ LOW_LABEL_MAX 时全部显示，
- *  否则整体隐藏——南北点同等对待。 */
+/** 按视口进行标签避让，优先显示选中地点和高级政区，避免密集地区所有县名同时消失。 */
 function refreshLabels() {
   const z = map.getZoom();
-  const inViewHigh = [];
-  const inViewLow = [];
+  const candidates = [];
   for (const layer of pointLayers) {
     if (labelLevelOf(layer) === null) continue;            // 面跳过（hover tooltip 另管）
     const has = !!layer.getTooltip();
@@ -293,14 +360,20 @@ function refreshLabels() {
       continue;
     }
     const level = labelLevelOf(layer);
-    if (level === 'high') inViewHigh.push(layer);
-    else if (z >= COUNTY_ZOOM) inViewLow.push(layer);
+    if (level === 'high' || z >= COUNTY_ZOOM || placeKey(layer.feature.properties) === selectedPlaceKey) candidates.push(layer);
     else if (has) layer.unbindTooltip();                  // 缩放不够：县类不显
   }
-  inViewHigh.forEach(bindLabel);
-  const showLow = inViewLow.length <= LOW_LABEL_MAX;
-  inViewLow.forEach((layer) => {
-    if (showLow) bindLabel(layer);
+  candidates.sort((a, b) => {
+    const priority = (layer) => (placeKey(layer.feature.properties) === selectedPlaceKey ? 100 : 0) + (labelLevelOf(layer) === 'high' ? 10 : 0);
+    return priority(b) - priority(a);
+  });
+  const occupied = [];
+  candidates.forEach((layer) => {
+    const position = map.latLngToContainerPoint(layer.getLatLng());
+    const width = Math.max(30, String(layer.feature.properties.name).length * 12 + 12);
+    const box = { left: position.x - width / 2, right: position.x + width / 2, top: position.y - 32, bottom: position.y - 10 };
+    const overlaps = occupied.some((other) => box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top);
+    if (!overlaps && occupied.length < 180) { occupied.push(box); bindLabel(layer); }
     else if (layer.getTooltip()) layer.unbindTooltip();
   });
 }
@@ -322,6 +395,7 @@ export function applyYear(year) {
     else if (!show && map.hasLayer(layer)) map.removeLayer(layer);
   }
   scheduleLabelRefresh(); // 拖动停止后补/清标签
+  saveViewState();
 }
 
 /** 按年份过滤「面」（成本高，仅在时间停留后调用）：start/end_year + dynasty==当前朝代 + regionsVisible。
@@ -343,6 +417,7 @@ let _regionTimer = null;
 export function scheduleRegionsUpdate(year) {
   currentYear = year;
   clearTimeout(_regionTimer);
+  if (!regionsVisible) return;
   _regionTimer = setTimeout(() => {
     applyRegions(year);
     ensureRegionsForEra(eraFor(year));
@@ -353,56 +428,85 @@ export function scheduleRegionsUpdate(year) {
  *  1 秒 debounce 永远不会触发，故播放循环每步直接调用本函数让面跟上。 */
 export function flushRegions() {
   clearTimeout(_regionTimer);
+  if (!regionsVisible) return;
   applyRegions(currentYear);
   ensureRegionsForEra(eraFor(currentYear));
 }
 
 /** 按朝代懒加载矢量政区面。无数据(唐及以前常见)时静默降级，不报错。 */
-export async function ensureRegionsForEra(era) {
-  if (!era || loadedEras.has(era)) return;
-  loadedEras.add(era);
-  setStatus(`加载「${era}」政区面…`);
-  try {
-    const res = await fetch(`${REGIONS_DIR}/${era}.geojson`);
-    if (!res.ok) {
-      // 404 等：该朝代无面数据，属正常（早期朝代 polygon 稀疏）。
-      loadedEras.delete(era);
-      setStatus(null);
-      return;
+export async function ensureRegionsForEra(era, options = {}) {
+  if (!era || (!regionsVisible && !options.force)) return null;
+  if (!options.force && Date.now() - (regionFailures.get(era) || 0) < 15000) return null;
+  if (!regionData.has(era)) {
+    if (!regionRequests.has(era)) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 20000);
+      const request = (async () => {
+        setStatus(`加载「${era}」政区面…`);
+        try {
+          const response = await fetch(`${REGIONS_DIR}/${encodeURIComponent(era)}.geojson`, { signal: controller.signal });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const data = await response.json();
+          if (!Array.isArray(data.features)) throw new Error('政区面格式无效');
+          data.features.forEach((feature) => { feature.properties ||= {}; });
+          data.features.forEach((feature, index) => { feature.properties._placeKey = `region:${era}:${index}`; });
+          regionData.set(era, data);
+          regionFailures.delete(era);
+          return data;
+        } finally { clearTimeout(timeout); regionRequests.delete(era); setStatus(null); }
+      })();
+      regionRequests.set(era, request);
     }
-    const data = await res.json();
+    try { await regionRequests.get(era); } catch (error) {
+      regionFailures.set(era, Date.now());
+      if (options.force) throw error;
+      toast(`「${era}」政区面加载失败，可关闭再打开图层重试`);
+      console.warn(`[regions] ${era}:`, error);
+      return null;
+    }
+  }
+  const data = regionData.get(era);
+  if (regionsVisible && options.render !== false && era === eraFor(currentYear) && !builtRegionEras.has(era)) {
     L.geoJSON(data, {
       pane: 'regions',
       style: (f) => styleFor(f.properties),
       onEachFeature: (f, layer) => {
-        regionLayers.push(layer);
-        layer.bindPopup(popupHtml(f.properties));
-        layer.on('click', () => notifyPlaceFocus(layer.feature.properties, { source: 'map' }));
-        // 面名 hover 显示（非 permanent），避免与点治所常驻名重叠
-        layer.bindTooltip(String(f.properties.name), { direction: 'center', className: 'map-label' });
+        registerRegionLayer(f, layer);
       },
-    }).addTo(regionLayer);
+    });
+    builtRegionEras.add(era);
     applyRegions(currentYear); // 用当前年份重新过滤面，让新加载的面也按时间显示/隐藏
-    setStatus(null);
-  } catch (e) {
-    loadedEras.delete(era);
-    setStatus(null);
-    toast('政区面加载失败，请稍后重试');
-    console.warn(`[regions] 加载 ${era} 面数据失败:`, e);
   }
+  return data;
+}
+
+function registerRegionLayer(feature, layer) {
+  const key = placeKey(feature.properties);
+  if (regionLayerKeys.has(key)) return;
+  regionLayerKeys.add(key);
+  regionLayers.push(layer);
+  layer.bindPopup(popupHtml(feature.properties));
+  layer.on('click', () => notifyPlaceFocus(layer.feature.properties, { source: 'map' }));
+  layer.bindTooltip(esc(feature.properties.name), { direction: 'center', className: 'map-label' });
+}
+
+async function restoreRegionSelection(key) {
+  const match = /^region:([^:]+):([0-9]+)$/.exec(key);
+  if (!match || !DYNASTY_BANDS.some((band) => band[2] === match[1])) return;
+  try {
+    const data = await ensureRegionsForEra(match[1], { force: true });
+    const feature = data?.features[Number(match[2])];
+    if (!feature) throw new Error('分享的地点记录已不可用');
+    if (!regionLayers.some((layer) => placeKey(layer.feature.properties) === key)) {
+      L.geoJSON(feature, { pane: 'regions', style: (f) => styleFor(f.properties), onEachFeature: registerRegionLayer });
+    }
+    focusPlace(key, { source: 'restore' });
+  } catch (error) { toast('分享地点未能恢复，请稍后重新打开链接'); console.warn('[restore]', error); }
 }
 
 /** 模糊搜索：返回命中（古地名/今名），含点与面。 */
 export function searchPlaces(query) {
-  const q = query.trim().toLowerCase();
-  if (!q) return [];
-  return [...pointLayers, ...regionLayers]
-    .map((l) => l.feature.properties)
-    .filter((p) =>
-      String(p.name).toLowerCase().includes(q) ||
-      String(p.modern_name || '').toLowerCase().includes(q)
-    )
-    .slice(0, 12);
+  return rankPlaceRecords([...pointLayers, ...regionLayers].map((layer) => layer.feature.properties), query, currentYear);
 }
 
 function visibleScore(layer, exactName) {
@@ -427,21 +531,22 @@ function findBestLayerByName(name) {
 }
 
 let focusMarker = null;     // 搜索定位时独立放置的醒目标记（不依赖匹配图层是否在地图上）
-let focusTimer = null;
 
 /** 定位并高亮某个地名。
  *  注意：匹配到的图层可能不在当前年份范围内（未被 addTo(map)），直接对它 setStyle/openPopup 用户看不见。
  *  因此这里独立放一个脉冲标记到目标坐标，popup 也挂在它上面，与底层图层是否渲染无关。 */
-export function focusPlace(name, options = {}) {
-  const layer = findBestLayerByName(name);
-  if (!layer) return;
+export function focusPlace(record, options = {}) {
+  const key = typeof record === 'object' ? placeKey(record) : record;
+  const layers = [...pointLayers, ...regionLayers];
+  const layer = layers.find((item) => placeKey(item.feature.properties) === key) || (typeof record === 'string' ? findBestLayerByName(record) : null);
+  if (!layer) { toast('这个地点暂时不可用，请重新搜索'); return null; }
+  selectedPlaceKey = placeKey(layer.feature.properties);
   const latlng = layer.getLatLng ? layer.getLatLng() : layer.getBounds().getCenter();
   map.flyTo(latlng, Math.max(map.getZoom(), options.zoom || 7), { duration: 0.6 });
   notifyPlaceFocus(layer.feature.properties, { source: options.source || 'focus' });
 
   // 清掉上一次的标记
   if (focusMarker) { map.removeLayer(focusMarker); focusMarker = null; }
-  clearTimeout(focusTimer);
 
   // 独立醒目标记：脉冲圆环 divIcon，确保即使底层图层不在当前年份也能看见落点
   const icon = L.divIcon({
@@ -460,16 +565,16 @@ export function focusPlace(name, options = {}) {
     setTimeout(() => { if (layer.setStyle) layer.setStyle(orig); }, 2200);
   }
 
-  focusTimer = setTimeout(() => {
-    if (focusMarker) { map.removeLayer(focusMarker); focusMarker = null; }
-  }, 4500);
+  scheduleLabelRefresh();
+  saveViewState();
+  return layer.feature.properties;
 }
 
 export function focusFirstAvailable(names, options = {}) {
   for (const name of names.filter(Boolean)) {
     const layer = findBestLayerByName(name);
     if (!layer) continue;
-    focusPlace(layer.feature.properties.name, options);
+    focusPlace(layer.feature.properties, options);
     return layer.feature.properties;
   }
   return null;
@@ -481,6 +586,9 @@ export function onPlaceFocus(listener) {
 }
 
 function notifyPlaceFocus(properties, meta = {}) {
+  selectedPlaceKey = placeKey(properties);
+  saveViewState();
+  scheduleLabelRefresh();
   for (const listener of placeFocusListeners) listener(properties, meta);
 }
 
@@ -498,6 +606,8 @@ export function addCustomPoint(feature) {
   layer.feature = feature;
   layer.bindPopup(() => buildCustomPopup(layer.feature.properties));
   layer.on('click', () => notifyPlaceFocus(layer.feature.properties, { source: 'map' }));
+  layer.on('mouseover', () => bindLabel(layer));
+  layer.on('mouseout', scheduleLabelRefresh);
   pointLayers.push(layer);
   if (pointsVisible && p.start_year <= currentYear && currentYear <= p.end_year) layer.addTo(map);
   scheduleLabelRefresh();
@@ -511,6 +621,11 @@ export function removeCustomPoint(id) {
   const [layer] = pointLayers.splice(i, 1);
   if (map.hasLayer(layer)) map.removeLayer(layer);
   if (layer.getTooltip()) layer.unbindTooltip();
+  if (selectedPlaceKey === placeKey(layer.feature.properties)) {
+    selectedPlaceKey = null;
+    if (focusMarker) { map.removeLayer(focusMarker); focusMarker = null; }
+    saveViewState();
+  }
 }
 
 /** 启动时从后端加载全部自定义点（刷新不丢） */
@@ -519,31 +634,59 @@ export async function loadCustomPoints() {
     const fc = await customPoints.list();
     fc.features.forEach(addCustomPoint);
     applyYear(currentYear);
+    if (initialState.restoreSelection && initialState.place?.startsWith('custom:')) focusPlace(initialState.place, { source: 'restore' });
   } catch (e) {
+    toast('我的地点未能加载，请检查后端服务后刷新重试');
     console.warn('[custom] 加载自定义点失败:', e);
   }
 }
 
-/** 导出当前全部数据（历史点 + 疆域面 + 用户新建）为 GeoJSON */
-export function exportGeoJSON() {
-  const feats = [];
-  if (pointLayer) pointLayer.eachLayer((l) => feats.push(l.toGeoJSON()));
-  if (regionLayer) regionLayer.eachLayer((l) => feats.push(l.toGeoJSON()));
-  editLayer.eachLayer((l) => feats.push(l.toGeoJSON()));
-  const fc = { type: 'FeatureCollection', features: feats };
-  const blob = new Blob([JSON.stringify(fc, null, 2)], { type: 'application/json' });
+/** Export a declared scope; full export fetches every era, independent of browsing history. */
+export async function exportGeoJSON(options = {}) {
+  const scope = options.scope || 'mine';
+  if (!['mine', 'year', 'all'].includes(scope)) throw new Error('未知导出范围');
+  const year = currentYear;
+  // Preserve source records without coordinates in exports; GeoJSON permits null geometry.
+  const features = scope === 'mine' ? [] : tangData.features.filter((feature) => scope !== 'year' || existsInYear(feature.properties, year));
+  features.push(...pointLayers.filter((layer) => layer.feature.properties._id != null)
+    .filter((layer) => scope !== 'year' || existsInYear(layer.feature.properties, year))
+    .map((layer) => layer.toGeoJSON()));
+  if (scope !== 'mine') {
+    const eras = scope === 'all' ? DYNASTY_BANDS.map((band) => band[2]) : [eraFor(year)];
+    for (let index = 0; index < eras.length; index++) {
+      options.onProgress?.({ loaded: index, total: eras.length, era: eras[index] });
+      const data = await ensureRegionsForEra(eras[index], { force: true, render: false });
+      if (!data) throw new Error(`未能完整加载「${eras[index]}」数据，已取消导出`);
+      features.push(...data.features.filter((feature) => scope !== 'year' || (existsInYear(feature.properties, year) && (!feature.properties.dynasty || feature.properties.dynasty === eraFor(year)))));
+    }
+  }
+  editLayer.eachLayer((layer) => features.push(layer.toGeoJSON()));
+  const cleaned = features.map((feature) => ({ ...feature, properties: { ...cleanExportProperties(feature.properties), ...(feature.properties?._id != null ? { custom_id: feature.properties._id } : {}) } }));
+  if (!cleaned.length) throw new Error(scope === 'mine' ? '还没有自定义地点，请先在地图上添加地点' : '当前范围没有可导出的数据');
+  const fc = { type: 'FeatureCollection', scope, ...(scope === 'year' ? { year } : {}), features: cleaned };
+  const blob = new Blob([JSON.stringify(fc)], { type: 'application/geo+json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = 'my-history.geojson';
+  const filename = scope === 'year' ? `history-${year}.geojson` : scope === 'mine' ? 'my-history.geojson' : 'history-all-eras.geojson';
+  a.download = filename;
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(a.href);
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  return { count: cleaned.length, filename, scope };
 }
 
 /** 图层开关（供 sidebar checkbox 调用）。
  *  可见性完全由 flag + 子 layer add/remove 控制；applyYear/applyRecords 都会检查 flag，
  *  这样取消勾选后拖动时间轴不会把点/面再加回。 */
-export function setPointsVisible(on) { pointsVisible = on; applyYear(currentYear); }
-export function setRegionsVisible(on) { regionsVisible = on; applyRegions(currentYear); }
+export function setPointsVisible(on) { pointsVisible = on; applyYear(currentYear); saveViewState(); }
+export function setRegionsVisible(on) {
+  regionsVisible = on;
+  clearTimeout(_regionTimer);
+  applyRegions(currentYear);
+  if (on) { regionFailures.delete(eraFor(currentYear)); ensureRegionsForEra(eraFor(currentYear)); }
+  saveViewState();
+}
 
 export function getMap() { return map; }
 
@@ -563,39 +706,39 @@ export function clearFigureTrajectory() {
  *  返回绘制的点数（0 表示无可绘坐标）。 */
 export function showFigureTrajectory(addresses, name = '') {
   clearFigureTrajectory();
-  const pts = (addresses || []).filter((a) => Number.isFinite(a.lng) && Number.isFinite(a.lat));
+  const { points: pts, dated, undated } = prepareTrajectory(addresses);
   if (!pts.length) return 0;
 
   trajectoryLayer = L.layerGroup().addTo(map);
   const latlngs = pts.map((a) => [a.lat, a.lng]);
 
-  // 折线：金棕色虚线，串起一生轨迹
-  L.polyline(latlngs, {
+  // 只连接有年份记录，未定年地点独立展示，避免暗示不存在的先后顺序。
+  if (dated.length > 1) L.polyline(dated.map((a) => [a.lat, a.lng]), {
     color: '#b45309',
     weight: 2.5,
     opacity: 0.85,
     dashArray: '6 5',
   }).addTo(trajectoryLayer);
 
-  // 序号 marker：出生=①…，含地址名/类型/年份 popup
-  pts.forEach((a, i) => {
+  [...dated, ...undated].forEach((a, i) => {
+    const isDated = i < dated.length;
     const m = L.circleMarker([a.lat, a.lng], {
       radius: 9,
       color: '#7a1f1f',
       weight: 2,
-      fillColor: i === 0 ? '#16a34a' : (i === pts.length - 1 ? '#7a1f1f' : '#f59e0b'),
+      fillColor: !isDated ? '#64748b' : dated.length < 2 ? '#f59e0b' : i === 0 ? '#16a34a' : (i === dated.length - 1 ? '#7a1f1f' : '#f59e0b'),
       fillOpacity: 0.95,
     }).addTo(trajectoryLayer);
-    const yearStr = a.year != null ? (a.year < 0 ? `前${-a.year}年` : `${a.year}年`) : '—';
+    const yearStr = isDated ? formatJumpYear(a.year) : '时间未详，不参与路线连线';
     m.bindPopup(
       `<div class="traj-popup">
-         <div class="traj-popup-seq">第 ${i + 1} / ${pts.length} 站</div>
-         <div class="traj-popup-name">${name}</div>
-         <div class="traj-popup-addr">${a.addr_name || ''}</div>
-         <div class="traj-popup-meta">${a.addr_type || ''} · ${yearStr}</div>
+         <div class="traj-popup-seq">${isDated ? '有年记录 ' + (i + 1) + ' / ' + dated.length : '未定年地点'}</div>
+         <div class="traj-popup-name">${esc(name)}</div>
+         <div class="traj-popup-addr">${esc(a.addr_name)}</div>
+         <div class="traj-popup-meta">${esc(a.addr_type)} · ${esc(yearStr)}</div>
        </div>`
     );
-    m.bindTooltip(`${i + 1}. ${a.addr_name || ''}`, { direction: 'top' });
+    m.bindTooltip(esc(isDated ? (i + 1) + '. ' + (a.addr_name || '') : '未定年 · ' + (a.addr_name || '')), { direction: 'top' });
   });
 
   // 视野自适应到整条轨迹
@@ -613,13 +756,53 @@ export function setBasemapSide(side, style) {
     map.removeLayer(leftLayer);
     const { url, opt } = BASEMAP_STYLES[style];
     leftLayer = L.tileLayer(url, opt).addTo(map);
-    sideBySideCtrl.setLeftLayers([leftLayer]);
+    sideBySideCtrl?.setLeftLayers([leftLayer]);
   } else {
     if (style === rightStyle) return;
     rightStyle = style;
     map.removeLayer(rightLayer);
     const { url, opt } = BASEMAP_STYLES[style];
-    rightLayer = L.tileLayer(url, opt).addTo(map);
-    sideBySideCtrl.setRightLayers([rightLayer]);
+    rightLayer = L.tileLayer(url, opt);
+    if (comparisonEnabled) rightLayer.addTo(map);
+    sideBySideCtrl?.setRightLayers([rightLayer]);
   }
+  saveViewState();
+}
+
+export function setComparisonEnabled(enabled) {
+  comparisonEnabled = Boolean(enabled);
+  const checkbox = document.getElementById('map-compare');
+  if (checkbox) checkbox.checked = comparisonEnabled;
+  const rightPicker = document.getElementById('basemap-right');
+  if (rightPicker) rightPicker.disabled = !comparisonEnabled;
+  if (comparisonEnabled) {
+    if (!map.hasLayer(rightLayer)) rightLayer.addTo(map);
+    if (!sideBySideCtrl) sideBySideCtrl = L.control.sideBySide([leftLayer], [rightLayer]).addTo(map);
+    const range = document.querySelector('.leaflet-sbs-range');
+    range?.setAttribute('aria-label', '拖动分屏分界线，对比左右底图');
+  } else {
+    sideBySideCtrl?.remove();
+    sideBySideCtrl = null;
+    if (map.hasLayer(rightLayer)) map.removeLayer(rightLayer);
+  }
+  saveViewState();
+  return comparisonEnabled;
+}
+
+export function resetMapView() { map.flyTo([36, 110], 4, { duration: 0.6 }); }
+
+export function focusSelectedPlace() {
+  if (!selectedPlaceKey) { toast('先点击地图上的地点或搜索选择地点'); return null; }
+  return focusPlace(selectedPlaceKey, { source: 'selected' });
+}
+
+export async function shareMapView() {
+  const url = new URL(window.location.pathname, window.location.origin);
+  for (const [key, value] of Object.entries(getMapViewState())) {
+    if (value === null || value === undefined) continue;
+    url.searchParams.set(key, typeof value === 'boolean' ? (value ? '1' : '0') : typeof value === 'number' ? String(Math.round(value * 100000) / 100000) : value);
+  }
+  try { await navigator.clipboard.writeText(url.href); toast('当前视图链接已复制'); }
+  catch { window.prompt('复制当前视图链接', url.href); }
+  return url.href;
 }

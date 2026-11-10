@@ -1,4 +1,4 @@
-import { initMap, getMap, setPointsVisible, setRegionsVisible, setBasemapSide, loadCustomPoints } from './map.js';
+import { initMap, getMap, setPointsVisible, setRegionsVisible, setBasemapSide, loadCustomPoints, onPlaceFocus } from './map.js';
 import { initBasemap, setBasemapEnabled } from './basemap.js';
 import { initTimeline } from './timeline.js';
 import { initSearch } from './search.js';
@@ -8,6 +8,7 @@ import { initLegend } from './legend.js';
 import { initFigures } from './figuresPanel.js';
 import { initTabs } from './tabs.js';
 import { initShutdown } from './shutdown.js';
+import { initMapWorkspace } from './workspace.js';
 
 initMap();
 initBasemap(getMap());
@@ -19,6 +20,7 @@ initFigures();
 initLayerControl();
 initLegend();
 initTabs();
+initMapWorkspace({ onPlaceFocus });
 loadCustomPoints(); // 从后端恢复自定义点（刷新不丢）
 initShutdown(); // 顶栏「停止服务」按钮
 

@@ -4,7 +4,7 @@ import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import fastifyMultipart from '@fastify/multipart';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import './db.js'; // 初始化 SQLite（副作用 import）
@@ -13,6 +13,7 @@ import customPointsRoutes from './routes/custom-points.js';
 import notesRoutes from './routes/notes.js';
 import imagesRoutes from './routes/images.js';
 import figuresRoutes from './routes/figures.js';
+import backupRoutes from './routes/backup.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 3000);
@@ -30,6 +31,7 @@ app.register(customPointsRoutes, { prefix: '/api' });
 app.register(notesRoutes, { prefix: '/api' });
 app.register(imagesRoutes, { prefix: '/api' });
 app.register(figuresRoutes, { prefix: '/api' });
+app.register(backupRoutes, { prefix: '/api' });
 
 // 健康检查（阶段 0 打通代理用）
 app.get('/api/health', async () => ({ status: 'ok' }));
@@ -51,7 +53,7 @@ app.post('/api/shutdown', async (_req, reply) => {
 });
 
 // 静态托管：图片目录（dev 由 Vite proxy /uploads，生产由这里直出）
-const UPLOADS_DIR = join(__dirname, 'uploads');
+const UPLOADS_DIR = resolve(process.env.CHGS_UPLOADS_DIR || process.env.UPLOADS_DIR || join(__dirname, 'uploads'));
 mkdirSync(UPLOADS_DIR, { recursive: true });
 app.register(fastifyStatic, {
   root: UPLOADS_DIR,
@@ -60,7 +62,7 @@ app.register(fastifyStatic, {
 });
 
 // 生产：构建产物存在则由后端单进程托管前端
-const distDir = join(__dirname, '..', 'dist');
+const distDir = resolve(process.env.CHGS_DIST_DIR || join(__dirname, '..', 'dist'));
 if (existsSync(distDir)) {
   app.register(fastifyStatic, {
     root: distDir,

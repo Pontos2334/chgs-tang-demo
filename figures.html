@@ -13,11 +13,13 @@
       <div class="fp-brand">人物网络图谱 <span class="fp-brand-sub">CBDB · 全朝代</span></div>
       <div class="fp-search-wrap">
         <select id="fp-dynasty" class="dynasty-select" aria-label="按朝代筛选人物"></select>
-        <input id="fp-search-input" type="text" placeholder="搜索人物，如 李白、杜甫、白居易…" autocomplete="off" />
+        <input id="fp-search-input" type="search" aria-label="搜索历史人物，支持简繁体" placeholder="搜索人物，如 李白、杜甫、白居易…" autocomplete="off" />
         <ul id="fp-results" class="fp-results"></ul>
       </div>
+      <button id="fp-filter-toggle" class="toolbar-btn fp-mobile-only" type="button" aria-controls="fp-side" aria-expanded="false">筛选</button>
+      <button id="fp-detail-toggle" class="toolbar-btn fp-mobile-only" type="button" aria-controls="fp-detail" aria-expanded="false">详情</button>
       <a class="fp-back" href="/" title="返回历史地图">← 返回地图</a>
-      <button id="stop-service-btn" class="stop-btn" type="button" title="停止后端与前端服务">⏻ 停止服务</button>
+      <details class="app-menu"><summary aria-label="更多操作">更多 ▾</summary><div class="app-menu-body"><button id="stop-service-btn" class="stop-btn" type="button">⏻ 停止服务</button></div></details>
     </header>
 
     <!-- 三栏主体 -->
@@ -31,7 +33,7 @@
         </section>
         <section class="fp-side-block">
           <div class="fp-side-title">说明</div>
-          <p class="fp-hint">节点 = 人物，边 = 关系。红棕大节点为当前人物。拖拽节点、滚轮缩放、点击节点看详情。</p>
+          <p class="fp-hint">节点表示人物，连线表示关系。点击节点看详情，双击展开或收起关系；也可使用详情中的展开按钮。拖动空白处平移，滚轮缩放。</p>
         </section>
       </aside>
 
@@ -60,7 +62,8 @@
     </main>
   </div>
 
-  <div id="toast"></div>
+  <button id="fp-backdrop" class="drawer-backdrop" type="button" aria-label="关闭面板" hidden></button>
+  <div id="toast" role="status" aria-live="polite"></div>
 
   <script type="module" src="/src/figuresApp.js"></script>
 </body>

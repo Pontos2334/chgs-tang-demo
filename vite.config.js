@@ -22,11 +22,11 @@ export default defineConfig({
   plugins: [geojsonPlugin],
   server: {
     host: '127.0.0.1',
-    port: 5173,
+    port: Number(process.env.CHGS_FRONTEND_PORT || 5173),
     open: false,
     proxy: {
-      '/api': { target: 'http://127.0.0.1:3000', changeOrigin: true },
-      '/uploads': { target: 'http://127.0.0.1:3000', changeOrigin: true },
+      '/api': { target: process.env.CHGS_API_TARGET || 'http://127.0.0.1:3000', changeOrigin: true },
+      '/uploads': { target: process.env.CHGS_API_TARGET || 'http://127.0.0.1:3000', changeOrigin: true },
     },
   },
   // 多页面：figures.html 是独立入口（人物网络图谱页）。dev 下 /figures.html 开箱即用，
