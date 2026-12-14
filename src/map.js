@@ -1,10 +1,11 @@
 import L from 'leaflet';
+import { createPointFactory } from './mapPoints.js';
 import 'leaflet-side-by-side';
-import tangData from './data/tang.geojson';
+import { placeNotes } from './data/learning.js';
 import { setStatus, toast } from './status.js';
 import { customPoints } from './api.js';
 import { fingerprintOf } from './fingerprint.js';
-import { cleanExportProperties, existsInYear, normalizeHistoricalYear, placeKey, prepareTrajectory, rankPlaceRecords } from './mapUx.js';
+import { indexPointYears, selectMapPoints, cleanExportProperties, existsInYear, normalizeHistoricalYear, placeKey, prepareTrajectory, rankPlaceRecords } from './mapUx.js';
 // 运行期才调用 setYear（用户点 popup 里的「跳转到存在时间」按钮时），
 // 故与 timeline.js 的循环 import 在求值期无副作用，安全。
 import { setYear as jumpToYear, getCurrentYear } from './timeline.js';
@@ -12,7 +13,7 @@ import { setYear as jumpToYear, getCurrentYear } from './timeline.js';
 // 高德公开栅格瓦片（无需 key）。矢量(街道)/影像 用于今底图。
 const GAODE_VEC = 'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}';
 const GAODE_IMG = 'https://webst0{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}';
-const GAODE_OPT = { subdomains: '1234', maxZoom: 18, attribution: '© 高德地图' };
+const GAODE_OPT = { subdomains: '1234', updateWhenZooming: false, maxZoom: 18, attribution: '© 高德地图' };
 
 // Esri World Hillshade：纯山体阴影晕渲，地势起伏最直观，无地名干扰（衬托历史地名标注）。
 // 注意路径含 Elevation/ 父目录（漏掉会 404）；tile 坐标顺序 {z}/{y}/{x}（Esri REST 行/列）。
@@ -21,7 +22,7 @@ const ESRI_OPT = { maxZoom: 16, maxNativeZoom: 13, attribution: '© Esri, Earths
 
 // 左右半屏各自独立选底图风格（街道/卫星/地势）做对比。默认「街道｜卫星」= 经典古今对照。
 const BASEMAP_STYLES = {
-  streets:   { url: GAODE_VEC,       opt: GAODE_OPT },
+  streets:   { url: GAODE_VEC,       opt: { ...GAODE_OPT, className: 'street-base' } },
   satellite: { url: GAODE_IMG,       opt: GAODE_OPT },
   terrain:   { url: ESRI_HILLSHADE,  opt: ESRI_OPT },
 };
@@ -34,8 +35,15 @@ let leftLayer, rightLayer, sideBySideCtrl;
 const REGIONS_DIR = '/regions';
 
 let map;
+let createPoint;
+let zooming = false;
 let editLayer;      // 用户用编辑器新建的图层
-let pointLayers = [];
+let sourceFeatures;
+const historical = new Map();
+const historicalRecords = [];
+let centuries;
+let displayed = new Set();
+const customLayers = [];
 let regionLayers = [];
 const regionData = new Map();
 const regionRequests = new Map();
@@ -66,12 +74,21 @@ function readInitialState() {
   };
   return {
     year: normalizeHistoricalYear(value('year', 741)) || 741,
-    lat: number('lat', 36, -85, 85), lng: number('lng', 110, -180, 180), zoom: number('zoom', 4, 2, 18),
+    lat: number('lat', 34, -85, 85), lng: number('lng', window.innerWidth >= 1200 ? 115 : 110, -180, 180), zoom: number('zoom', window.innerWidth >= 1200 ? 5 : 4, 2, 18),
     left: Object.hasOwn(BASEMAP_STYLES, value('left', 'streets')) ? value('left', 'streets') : 'streets',
     right: Object.hasOwn(BASEMAP_STYLES, value('right', 'satellite')) ? value('right', 'satellite') : 'satellite',
     points: !['0', false].includes(value('points', true)), regions: ['1', true].includes(value('regions', false)),
     split: ['1', true].includes(value('split', false)), place: value('place', null), restoreSelection: params.has('place'),
   };
+}
+
+export function initBasePreviews() {
+  for (const preview of document.querySelectorAll('#base-gallery [data-base]')) {
+    const { url } = BASEMAP_STYLES[preview.dataset.base];
+    const x = preview.dataset.base === 'terrain' ? 195 : 202;
+    const tile = L.Util.template(url, { s: 1, x, y: 104, z: 8 });
+    preview.querySelector('span').style.backgroundImage = `url("${tile}")`;
+  }
 }
 
 export function getInitialYear() { return initialState?.year || 741; }
@@ -86,7 +103,8 @@ function saveViewState() {
   stateTimer = setTimeout(() => { try { localStorage.setItem(VIEW_STORAGE_KEY, JSON.stringify(getMapViewState())); } catch { /* browsing still works without storage */ } }, 250);
 }
 
-export function initMap() {
+export function initMap(points) {
+  sourceFeatures = points;
   initialState = readInitialState();
   currentYear = initialState.year;
   pointsVisible = initialState.points;
@@ -95,6 +113,7 @@ export function initMap() {
   rightStyle = initialState.right;
   selectedPlaceKey = initialState.place;
   map = L.map('map', { center: [initialState.lat, initialState.lng], zoom: initialState.zoom, zoomControl: true, minZoom: 2 });
+  createPoint = createPointFactory(map);
   // 左右半屏各自按所选风格创建底图（默认街道｜卫星）。任一侧可由 sidebar 切换器独立更换。
   leftLayer = L.tileLayer(BASEMAP_STYLES[leftStyle].url, BASEMAP_STYLES[leftStyle].opt).addTo(map);
   rightLayer = L.tileLayer(BASEMAP_STYLES[rightStyle].url, BASEMAP_STYLES[rightStyle].opt);
@@ -106,27 +125,36 @@ export function initMap() {
   map.createPane('regions');
   map.getPane('regions').style.zIndex = 380;
 
-  L.geoJSON(tangData, {
-    // Only point records belong to this dataset; region data loads separately.
-    filter: (f) => f.geometry && f.geometry.type === 'Point',
-    pointToLayer: (f, ll) => L.circleMarker(ll, { ...styleFor(f.properties), radius: radiusFor(f.properties) }),
-    onEachFeature: (f, layer) => {
-      pointLayers.push(layer);
-      // 历史点无 id，运行时派生属性指纹供笔记关联（不改 tang.geojson 源数据）
-      layer.feature.properties._fingerprint = fingerprintOf(f);
-      layer.bindPopup(popupHtml(f.properties));
-      layer.on('click', () => notifyPlaceFocus(layer.feature.properties, { source: 'map' }));
-      layer.on('mouseover', () => bindLabel(layer));
-      layer.on('mouseout', scheduleLabelRefresh);
-    },
-  });
+  const featuredNames = new Set(Object.values(placeNotes).flatMap(note => note.matchNames));
+  for (const feature of sourceFeatures) {
+    if (feature.geometry?.type !== 'Point') continue;
+    const [lng, lat] = feature.geometry.coordinates;
+    const p = feature.properties;
+    p._fingerprint = fingerprintOf(feature);
+    const key = placeKey(p);
+    const priority = p.type === 'capital' ? 3 : featuredNames.has(p.name) ? 2 : COUNTY_TYPES.has(p.type) ? 0 : 1;
+    const record = { feature, key, latlng: L.latLng(lat, lng), priority };
+    historicalRecords.push(record);
+    if (!historical.has(key)) historical.set(key, record);
+  }
+  centuries = indexPointYears(historicalRecords);
 
   // 分屏对比控件：左｜右各自所选底图（默认街道｜卫星）。历史地名标注全图叠加其上。
   setComparisonEnabled(initialState.split);
 
-  // 缩放/平移停止后按视口刷新 permanent 标签（moveend 天然低频）
-  map.on('zoomend moveend', refreshLabels);
-  map.on('moveend zoomend', saveViewState);
+  // 缩放过渡中 getZoom() 可能已是目标级别。此时新建的标签会先于点到达终点。
+  map.on('zoomstart', () => {
+    zooming = true;
+    clearTimeout(_labelTimer);
+  });
+  // 拖动打断 flyTo 时 Leaflet 不一定会发送 zoomend。
+  map.on('zoomend dragstart', () => { zooming = false; });
+  map.on('moveend', () => {
+    if (zooming) return;
+    renderPoints();
+    refreshLabels();
+    saveViewState();
+  });
   applyYear(currentYear);
   for (const [id, value] of [['chk-points', pointsVisible], ['chk-regions', regionsVisible], ['basemap-left', leftStyle], ['basemap-right', rightStyle], ['map-compare', comparisonEnabled]]) {
     const control = document.getElementById(id);
@@ -138,6 +166,7 @@ export function initMap() {
   }
   document.getElementById('map-compare')?.addEventListener('change', (event) => setComparisonEnabled(event.target.checked));
   document.getElementById('map-reset-view')?.addEventListener('click', resetMapView);
+  document.getElementById('map-focus-selected').disabled = !selectedPlaceKey;
   document.getElementById('map-focus-selected')?.addEventListener('click', focusSelectedPlace);
   document.getElementById('map-share-view')?.addEventListener('click', shareMapView);
   window.addEventListener('pagehide', () => { try { localStorage.setItem(VIEW_STORAGE_KEY, JSON.stringify(getMapViewState())); } catch { /* optional persistence */ } });
@@ -180,9 +209,9 @@ function styleFor(p) {
     case '城':
     case '羁縻县':
     case 'county':
-      return { color: '#9c6b4a', fillColor: '#e8a87c', fillOpacity: 0.6, weight: 1 };
+      return { color: '#fff9ec', fillColor: '#a54528', fillOpacity: 0.95, weight: 1.2 };
     case '羁縻州':
-      return { color: '#7a1f1f', fillColor: '#c0563a', fillOpacity: 0.25, weight: 1.2, dashArray: '4 3' };
+      return { color: '#fff', fillColor: '#52447e', fillOpacity: 1, weight: 1.5 };
     case '赕':
     case '部':
     case '诏':
@@ -251,7 +280,7 @@ function buildCustomPopup(p) {
   editBtn.className = 'popup-edit-btn';
   editBtn.textContent = '编辑';
   editBtn.addEventListener('click', async () => {
-    const layer = pointLayers.find((l) => l.feature?.properties?._id === p._id);
+    const layer = customLayers.find((l) => l.feature?.properties?._id === p._id);
     if (!layer) return;
     const { openPointForm } = await import('./pointForm.js');
     openPointForm({
@@ -312,7 +341,7 @@ function formatJumpYear(y) {
   return y < 0 ? `前${-y}年` : `${y}年`;
 }
 
-// 县级地名标签出现的缩放阈值；州郡都城等高级政区按视口显示，县类放大到此级 + 视口内才显示。
+// 放大后提高地名密度。
 const COUNTY_ZOOM = 8;
 // 县类 type（数量大，按缩放+视口控制）；其余点 type（州/郡/府/都城/羁縻州/赕/部/诏/国…）算高级。
 const COUNTY_TYPES = new Set(['县', '城', '羁縻县', 'county', '侯国', '厅']);
@@ -337,43 +366,34 @@ function labelLevelOf(layer) {
   return COUNTY_TYPES.has(p.type) ? 'low' : 'high';
 }
 function bindLabel(layer) {
-  if (layer.getTooltip()) return;
+  if (zooming || layer.getTooltip()) return;
   layer.bindTooltip(esc(layer.feature.properties.name), {
-    permanent: true, direction: 'top',
-    className: `map-label map-label-${labelLevelOf(layer)}`, opacity: 1,
+    permanent: true, interactive: true, direction: 'top',
+    className: `map-label map-label-${labelLevelOf(layer)}${layer.labelPriority >= 2 ? ' featured' : ''}`, opacity: 1,
   });
 }
-function inViewport(layer) {
-  const ll = layer.getLatLng ? layer.getLatLng() : layer.getBounds().getCenter();
-  return map.getBounds().pad(0.1).contains(ll);
-}
-/** 按视口进行标签避让，优先显示选中地点和高级政区，避免密集地区所有县名同时消失。 */
+/** 只检查已绘制的点。缩小时也保留少量地名供定位。 */
 function refreshLabels() {
+  if (zooming) return;
+  clearTimeout(_labelTimer);
   const z = map.getZoom();
+  const bounds = map.getBounds();
   const candidates = [];
-  for (const layer of pointLayers) {
-    if (labelLevelOf(layer) === null) continue;            // 面跳过（hover tooltip 另管）
-    const has = !!layer.getTooltip();
-    // 不可见或不在视口内：清掉残留 permanent 标签
-    if (!map.hasLayer(layer) || !inViewport(layer)) {
-      if (has) layer.unbindTooltip();
-      continue;
-    }
-    const level = labelLevelOf(layer);
-    if (level === 'high' || z >= COUNTY_ZOOM || placeKey(layer.feature.properties) === selectedPlaceKey) candidates.push(layer);
-    else if (has) layer.unbindTooltip();                  // 缩放不够：县类不显
+  for (const layer of displayed) {
+    if (bounds.contains(layer.getLatLng())) candidates.push(layer);
+    else if (layer.getTooltip()) layer.unbindTooltip();
   }
-  candidates.sort((a, b) => {
-    const priority = (layer) => (placeKey(layer.feature.properties) === selectedPlaceKey ? 100 : 0) + (labelLevelOf(layer) === 'high' ? 10 : 0);
-    return priority(b) - priority(a);
-  });
+  const priority = layer => placeKey(layer.feature.properties) === selectedPlaceKey ? 10 : (layer.labelPriority ?? 4);
+  candidates.sort((a, b) => priority(b) - priority(a));
   const occupied = [];
+  const sparse = z < COUNTY_ZOOM;
+  const gap = z < 5 ? 25 : z < 7 ? 28 : 6;
   candidates.forEach((layer) => {
     const position = map.latLngToContainerPoint(layer.getLatLng());
     const width = Math.max(30, String(layer.feature.properties.name).length * 12 + 12);
-    const box = { left: position.x - width / 2, right: position.x + width / 2, top: position.y - 32, bottom: position.y - 10 };
+    const box = { left: position.x - width / 2 - gap, right: position.x + width / 2 + gap, top: position.y - 30 - gap / 2, bottom: position.y - 6 + gap / 2 };
     const overlaps = occupied.some((other) => box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top);
-    if (!overlaps && occupied.length < 180) { occupied.push(box); bindLabel(layer); }
+    if (!overlaps && occupied.length < (sparse ? 65 : 180)) { occupied.push(box); bindLabel(layer); }
     else if (layer.getTooltip()) layer.unbindTooltip();
   });
 }
@@ -383,18 +403,53 @@ function scheduleLabelRefresh() {
   _labelTimer = setTimeout(refreshLabels, 150);
 }
 
-/** 按年份过滤「点」（每帧实时，拖动时间轴时调用）：start_year ≤ year ≤ end_year 且 pointsVisible。
- *  只管 layer 增删，标签由 refreshLabels 独立维护（解耦性能）。
- *  面不在此时过滤（成本高），改由 scheduleRegionsUpdate 停留 1 秒后再过滤。 */
+function createHistoricalLayer(record) {
+  const p = record.feature.properties;
+  const layer = createPoint(record.latlng, {
+    ...styleFor(p), radius: radiusFor(p), pmIgnore: true,
+  });
+  layer.feature = record.feature;
+  layer.labelPriority = record.priority;
+  layer.bindPopup(() => popupHtml(p));
+  layer.on('click', () => notifyPlaceFocus(p, { source: 'map' }));
+  layer.on('mouseover', () => bindLabel(layer));
+  layer.on('mouseout', scheduleLabelRefresh);
+  return layer;
+}
+
+function renderPoints() {
+  if (zooming && pointsVisible) return;
+  const next = new Set();
+  if (pointsVisible) {
+    const zoom = map.getZoom();
+    const bucket = centuries.get(Math.floor(currentYear / 100)) || [];
+    const visible = selectMapPoints(bucket, currentYear, map.getBounds().pad(0.2), zoom,
+      (ll, z) => map.project(ll, z), selectedPlaceKey);
+    for (const record of visible) {
+      const layer = record.layer ||= createHistoricalLayer(record);
+      const radius = zoom >= 7 ? radiusFor(record.feature.properties) : record.priority ? 4.5 : 3;
+      if (layer.options.radius !== radius) layer.setRadius(radius);
+      next.add(layer);
+    }
+    for (const layer of customLayers) {
+      if (existsInYear(layer.feature.properties, currentYear)) next.add(layer);
+    }
+  }
+  for (const layer of displayed) {
+    if (next.has(layer)) continue;
+    if (layer.getTooltip()) layer.unbindTooltip();
+    map.removeLayer(layer);
+  }
+  for (const layer of next) if (!displayed.has(layer)) layer.addTo(map);
+  displayed = next;
+  const hint = document.getElementById('density-hint');
+  if (hint) hint.hidden = !pointsVisible || map.getZoom() >= 7;
+}
+
 export function applyYear(year) {
   currentYear = year;
-  for (const layer of pointLayers) {
-    const p = layer.feature.properties;
-    const show = pointsVisible && p.start_year <= year && year <= p.end_year;
-    if (show && !map.hasLayer(layer)) layer.addTo(map);
-    else if (!show && map.hasLayer(layer)) map.removeLayer(layer);
-  }
-  scheduleLabelRefresh(); // 拖动停止后补/清标签
+  renderPoints();
+  scheduleLabelRefresh();
   saveViewState();
 }
 
@@ -468,7 +523,7 @@ export async function ensureRegionsForEra(era, options = {}) {
   const data = regionData.get(era);
   if (regionsVisible && options.render !== false && era === eraFor(currentYear) && !builtRegionEras.has(era)) {
     L.geoJSON(data, {
-      pane: 'regions',
+      pane: 'regions', pmIgnore: true,
       style: (f) => styleFor(f.properties),
       onEachFeature: (f, layer) => {
         registerRegionLayer(f, layer);
@@ -485,7 +540,7 @@ function registerRegionLayer(feature, layer) {
   if (regionLayerKeys.has(key)) return;
   regionLayerKeys.add(key);
   regionLayers.push(layer);
-  layer.bindPopup(popupHtml(feature.properties));
+  layer.bindPopup(() => popupHtml(feature.properties));
   layer.on('click', () => notifyPlaceFocus(layer.feature.properties, { source: 'map' }));
   layer.bindTooltip(esc(feature.properties.name), { direction: 'center', className: 'map-label' });
 }
@@ -505,8 +560,12 @@ async function restoreRegionSelection(key) {
 }
 
 /** 模糊搜索：返回命中（古地名/今名），含点与面。 */
+function allPlaces() {
+  return [...historicalRecords, ...customLayers, ...regionLayers];
+}
+
 export function searchPlaces(query) {
-  return rankPlaceRecords([...pointLayers, ...regionLayers].map((layer) => layer.feature.properties), query, currentYear);
+  return rankPlaceRecords(allPlaces().map((layer) => layer.feature.properties), query, currentYear);
 }
 
 function visibleScore(layer, exactName) {
@@ -515,13 +574,13 @@ function visibleScore(layer, exactName) {
   if (p.name === exactName) score += 100;
   else if (String(p.name).includes(exactName)) score += 40;
   if (p.start_year <= currentYear && currentYear <= p.end_year) score += 30;
-  if (map.hasLayer(layer)) score += 20;
+  if (layer.key ? pointsVisible && existsInYear(p, currentYear) : map.hasLayer(layer)) score += 20;
   if (!p.kind) score += 8;
   return score;
 }
 
 function findBestLayerByName(name) {
-  const layers = [...pointLayers, ...regionLayers].filter((l) => {
+  const layers = allPlaces().filter((l) => {
     const n = String(l.feature.properties.name || '');
     return n === name || n.includes(name);
   });
@@ -537,13 +596,16 @@ let focusMarker = null;     // 搜索定位时独立放置的醒目标记（不�
  *  因此这里独立放一个脉冲标记到目标坐标，popup 也挂在它上面，与底层图层是否渲染无关。 */
 export function focusPlace(record, options = {}) {
   const key = typeof record === 'object' ? placeKey(record) : record;
-  const layers = [...pointLayers, ...regionLayers];
-  const layer = layers.find((item) => placeKey(item.feature.properties) === key) || (typeof record === 'string' ? findBestLayerByName(record) : null);
+  const recordOrLayer = historical.get(key)
+    || [...customLayers, ...regionLayers].find(item => placeKey(item.feature.properties) === key)
+    || (typeof record === 'string' ? findBestLayerByName(record) : null);
+  const layer = recordOrLayer?.layer || recordOrLayer;
   if (!layer) { toast('这个地点暂时不可用，请重新搜索'); return null; }
   selectedPlaceKey = placeKey(layer.feature.properties);
-  const latlng = layer.getLatLng ? layer.getLatLng() : layer.getBounds().getCenter();
-  map.flyTo(latlng, Math.max(map.getZoom(), options.zoom || 7), { duration: 0.6 });
+  const latlng = recordOrLayer.latlng ?? (layer.getLatLng ? layer.getLatLng() : layer.getBounds().getCenter());
   notifyPlaceFocus(layer.feature.properties, { source: options.source || 'focus' });
+  // 先完成详情栏布局，飞行动画按最终视口计算中心。
+  map.invalidateSize({ pan: false });
 
   // 清掉上一次的标记
   if (focusMarker) { map.removeLayer(focusMarker); focusMarker = null; }
@@ -556,16 +618,16 @@ export function focusPlace(record, options = {}) {
     iconAnchor: [13, 13],
   });
   focusMarker = L.marker(latlng, { icon, zIndexOffset: 1000 }).addTo(map);
-  focusMarker.bindPopup(buildFocusPopup(layer.feature.properties)).openPopup();
+  focusMarker.bindPopup(buildFocusPopup(layer.feature.properties), { autoPan: false }).openPopup();
 
   // 同步给底层可见图层一个短暂金边（若它恰好在地图上）
-  if (map.hasLayer(layer) && layer.setStyle) {
+  if (layer.setStyle && map.hasLayer(layer)) {
     const orig = styleFor(layer.feature.properties);
     layer.setStyle({ color: '#ffd700', weight: 4 });
     setTimeout(() => { if (layer.setStyle) layer.setStyle(orig); }, 2200);
   }
 
-  scheduleLabelRefresh();
+  map.flyTo(latlng, Math.max(map.getZoom(), options.zoom || 7), { duration: 0.6 });
   saveViewState();
   return layer.feature.properties;
 }
@@ -587,6 +649,7 @@ export function onPlaceFocus(listener) {
 
 function notifyPlaceFocus(properties, meta = {}) {
   selectedPlaceKey = placeKey(properties);
+  document.getElementById('map-focus-selected').disabled = !selectedPlaceKey;
   saveViewState();
   scheduleLabelRefresh();
   for (const listener of placeFocusListeners) listener(properties, meta);
@@ -597,32 +660,37 @@ export function addEditedLayer(layer) {
   editLayer.addLayer(layer);
 }
 
-/** 新增自定义点到 pointLayers（一等公民，自动参与时间过滤/搜索/渲染/标签）。
+/** 新增自定义点到 customLayers（一等公民，自动参与时间过滤/搜索/渲染/标签）。
  *  feature 由后端返回（含 _id）。 */
 export function addCustomPoint(feature) {
   const [lng, lat] = feature.geometry.coordinates;
   const p = feature.properties;
-  const layer = L.circleMarker(L.latLng(lat, lng), { ...styleFor(p), radius: radiusFor(p) });
+  const layer = createPoint(L.latLng(lat, lng), { ...styleFor(p), radius: radiusFor(p) });
   layer.feature = feature;
   layer.bindPopup(() => buildCustomPopup(layer.feature.properties));
   layer.on('click', () => notifyPlaceFocus(layer.feature.properties, { source: 'map' }));
   layer.on('mouseover', () => bindLabel(layer));
   layer.on('mouseout', scheduleLabelRefresh);
-  pointLayers.push(layer);
-  if (pointsVisible && p.start_year <= currentYear && currentYear <= p.end_year) layer.addTo(map);
+  customLayers.push(layer);
+  if (!zooming && pointsVisible && existsInYear(p, currentYear)) {
+    displayed.add(layer);
+    layer.addTo(map);
+  }
   scheduleLabelRefresh();
   return layer;
 }
 
-/** 删除自定义点：从 pointLayers 移除并清出地图 */
+/** 删除自定义点：从 customLayers 移除并清出地图 */
 export function removeCustomPoint(id) {
-  const i = pointLayers.findIndex((l) => l.feature?.properties?._id === id);
+  const i = customLayers.findIndex((l) => l.feature?.properties?._id === id);
   if (i < 0) return;
-  const [layer] = pointLayers.splice(i, 1);
+  const [layer] = customLayers.splice(i, 1);
+  displayed.delete(layer);
   if (map.hasLayer(layer)) map.removeLayer(layer);
   if (layer.getTooltip()) layer.unbindTooltip();
   if (selectedPlaceKey === placeKey(layer.feature.properties)) {
     selectedPlaceKey = null;
+    document.getElementById('map-focus-selected').disabled = true;
     if (focusMarker) { map.removeLayer(focusMarker); focusMarker = null; }
     saveViewState();
   }
@@ -647,8 +715,8 @@ export async function exportGeoJSON(options = {}) {
   if (!['mine', 'year', 'all'].includes(scope)) throw new Error('未知导出范围');
   const year = currentYear;
   // Preserve source records without coordinates in exports; GeoJSON permits null geometry.
-  const features = scope === 'mine' ? [] : tangData.features.filter((feature) => scope !== 'year' || existsInYear(feature.properties, year));
-  features.push(...pointLayers.filter((layer) => layer.feature.properties._id != null)
+  const features = scope === 'mine' ? [] : sourceFeatures.filter((feature) => scope !== 'year' || existsInYear(feature.properties, year));
+  features.push(...customLayers.filter((layer) => layer.feature.properties._id != null)
     .filter((layer) => scope !== 'year' || existsInYear(layer.feature.properties, year))
     .map((layer) => layer.toGeoJSON()));
   if (scope !== 'mine') {
@@ -692,7 +760,7 @@ export function getMap() { return map; }
 
 // ============ 历史人物一生轨迹视图 ============
 // 选中人物后，把其地址点按年份连成折线 + 序号 marker（出生→任职→…→终）。
-// 独立于 pointLayers（不参与时间过滤/搜索），切换人物时整体清空。
+// 独立于 customLayers（不参与时间过滤/搜索），切换人物时整体清空。
 let trajectoryLayer = null;
 
 /** 清空当前轨迹（切换人物/关闭时调用）。 */
@@ -722,7 +790,7 @@ export function showFigureTrajectory(addresses, name = '') {
 
   [...dated, ...undated].forEach((a, i) => {
     const isDated = i < dated.length;
-    const m = L.circleMarker([a.lat, a.lng], {
+    const m = createPoint([a.lat, a.lng], {
       radius: 9,
       color: '#7a1f1f',
       weight: 2,
@@ -774,6 +842,12 @@ export function setComparisonEnabled(enabled) {
   const checkbox = document.getElementById('map-compare');
   if (checkbox) checkbox.checked = comparisonEnabled;
   const rightPicker = document.getElementById('basemap-right');
+  const label = document.getElementById('base-label');
+  if (label) label.textContent = comparisonEnabled ? '左半屏' : '主底图';
+  for (const id of ['compare-picker', 'compare-hint']) {
+    const element = document.getElementById(id);
+    if (element) element.hidden = !comparisonEnabled;
+  }
   if (rightPicker) rightPicker.disabled = !comparisonEnabled;
   if (comparisonEnabled) {
     if (!map.hasLayer(rightLayer)) rightLayer.addTo(map);

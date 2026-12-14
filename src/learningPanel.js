@@ -1,5 +1,5 @@
 import { focusFirstAvailable, onPlaceFocus } from './map.js';
-import { setYear, getCurrentEra, getCurrentYear, onYearChange, onTimelineEventSelect } from './timeline.js';
+import { setYear, getCurrentEra, onYearChange, onTimelineEventSelect } from './timeline.js';
 import {
   findPlaceNoteForRecord,
   getEraSummary,
@@ -15,7 +15,10 @@ let titleEl;
 let bodyEl;
 let layoutEl;
 let toggleEl;
-let activeMode = 'era';
+function switchMode(mode) {
+  panelEl.dataset.mode = mode;
+  panelEl.scrollTop = 0;
+}
 
 /** 展开学习面板（选中对象时调用，确保内容可见）。折叠态由 #layout[data-learn] 控制。 */
 function expandPanel() {
@@ -53,23 +56,18 @@ function eventCard(event) {
     <button class="learn-event" type="button" data-event-id="${esc(event.id)}">
       <span class="learn-event-year">${esc(formatYear(event.year))}</span>
       <span class="learn-event-title">${esc(event.title)}</span>
-      <span class="learn-event-summary">${esc(event.summary)}</span>
     </button>`;
 }
 
-function renderEra({ year = getCurrentYear(), era = getCurrentEra() } = {}) {
-  activeMode = 'era';
-  titleEl.textContent = `${era} · ${formatYear(year)}`;
+function renderEra({ era = getCurrentEra() } = {}) {
+  switchMode('era');
+  titleEl.textContent = '时代导览';
   const eraEvents = getEventsForEra(era);
   bodyEl.innerHTML = `
     <p class="learn-lead">${esc(getEraSummary(era))}</p>
     <div class="learn-block">
       <div class="learn-block-title">推荐专题</div>
       ${eraEvents.length ? eraEvents.map(eventCard).join('') : '<p class="learn-muted">这个朝代暂未配置专题，可先用搜索查看地点沿革。</p>'}
-    </div>
-    <div class="learn-block">
-      <div class="learn-block-title">使用方式</div>
-      <p class="learn-muted">点击地图上的政区点或搜索地名，可查看地点沿革、相关事件和推荐年份。</p>
     </div>`;
 }
 
@@ -92,7 +90,7 @@ function renderYearButtons(years) {
 function renderPlace(properties, explicitNote = null) {
   const note = explicitNote || findPlaceNoteForRecord(properties);
   expandPanel();
-  activeMode = 'place';
+  switchMode('place');
   titleEl.textContent = note?.title || properties?.name || '地点详情';
   const relatedEvents = getRelatedEvents(note);
   bodyEl.innerHTML = `
@@ -102,7 +100,7 @@ function renderPlace(properties, explicitNote = null) {
       ${properties?.start_year !== undefined ? `<div><span>起止</span><strong>${esc(properties.start_year)} – ${esc(properties.end_year)}</strong></div>` : ''}
       ${properties?.type || properties?.kind ? `<div><span>类型</span><strong>${esc(properties.type || properties.kind)}</strong></div>` : ''}
     </div>
-    ${note ? `<p class="learn-lead">${esc(note.summary)}</p>` : '<p class="learn-muted">这个地点还没有人工整理的学习卡片。可以继续查看地图属性，或把它加入学习数据。</p>'}
+    ${note ? `<p class="learn-lead">${esc(note.summary)}</p>` : '<p class="learn-muted">暂无沿革资料，可在下方记录你的发现。</p>'}
     ${note ? `<div class="learn-block"><div class="learn-block-title">沿革线索</div>${renderTimeline(note.timeline)}</div>` : ''}
     ${note ? `<div class="learn-block"><div class="learn-block-title">推荐查看年份</div>${renderYearButtons(note.suggestedYears)}</div>` : ''}
     ${relatedEvents.length ? `<div class="learn-block"><div class="learn-block-title">相关专题</div>${relatedEvents.map(eventCard).join('')}</div>` : ''}`;
@@ -112,7 +110,7 @@ function renderPlace(properties, explicitNote = null) {
 function renderEvent(event) {
   if (!event) return;
   expandPanel();
-  activeMode = 'event';
+  switchMode('event');
   titleEl.textContent = event.title;
   bodyEl.innerHTML = `
     <div class="learn-event-meta">${esc(formatYear(event.year))} · ${esc(event.era)} · ${event.tags.map(esc).join(' / ')}</div>
@@ -137,7 +135,7 @@ export function showPlaceLearning(properties, note = null) {
  *  不再返回 graph 容器。 */
 export function showFigureLearning(figure, relEdgeCount = 0) {
   expandPanel();
-  activeMode = 'figure';
+  switchMode('figure');
   titleEl.textContent = `${figure.name}`;
   const fy = (y) => (y == null ? '' : (Number(y) < 0 ? `前${-y}` : `${y}`));
   const life = (figure.birth_year != null || figure.death_year != null)
@@ -190,8 +188,15 @@ export function initLearningPanel() {
     else collapsePanel();
   });
 
-  onYearChange(({ year, era }) => {
-    if (activeMode === 'era') renderEra({ year, era });
+  let lastEra = getCurrentEra();
+  document.getElementById('guide-back').addEventListener('click', () => {
+    lastEra = getCurrentEra();
+    renderEra();
+  });
+  onYearChange(({ era }) => {
+    if (panelEl.dataset.mode !== 'era') return;
+    if (lastEra !== era) renderEra({ era });
+    lastEra = era;
   });
 
   onPlaceFocus((properties, meta) => {

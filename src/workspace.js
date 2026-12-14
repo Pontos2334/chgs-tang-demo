@@ -31,6 +31,15 @@ function trapDrawerTab(event, panel) {
 
 export function initMapWorkspace({ onPlaceFocus } = {}) {
   menus();
+  const search = document.getElementById('search-input');
+  document.addEventListener('keydown', event => {
+    if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.isComposing ||
+        event.target.closest('input, select, textarea, [contenteditable]') ||
+        document.querySelector('dialog[open], [data-sidebar-open]')) return;
+    event.preventDefault();
+    search.focus();
+    search.select();
+  });
   const layout = document.getElementById('layout');
   const side = document.getElementById('sidebar');
   const sideToggle = document.getElementById('sidebar-toggle');
@@ -38,6 +47,24 @@ export function initMapWorkspace({ onPlaceFocus } = {}) {
   const panel = document.getElementById('learning-panel');
   const learnButton = document.getElementById('learning-open-btn');
   const small = matchMedia('(max-width: 900px)');
+  const expand = document.getElementById('map-expand');
+  function setWide(wide) {
+    if (layout.hasAttribute('data-wide') === wide) return;
+    layout.toggleAttribute('data-wide', wide);
+    expand.setAttribute('aria-pressed', String(wide));
+    expand.querySelector('span').textContent = wide ? '还原布局' : '展开地图';
+    syncPanel();
+  }
+  expand.addEventListener('click', () => setWide(!layout.hasAttribute('data-wide')));
+  small.addEventListener('change', () => setWide(false));
+  onPlaceFocus?.(() => setWide(false));
+  learnButton.addEventListener('click', () => {
+    if (layout.hasAttribute('data-wide')) {
+      setWide(false);
+      if (layout.dataset.learn !== 'collapsed') return;
+    }
+    document.getElementById('learning-toggle')?.click();
+  });
   const setSide = (open, focus = false) => {
     layout.toggleAttribute('data-sidebar-open', open);
     sideToggle.setAttribute('aria-expanded', String(open));
@@ -47,24 +74,26 @@ export function initMapWorkspace({ onPlaceFocus } = {}) {
   };
   const syncPanel = () => {
     const expanded = layout.dataset.learn !== 'collapsed';
-    learnButton.setAttribute('aria-expanded', String(expanded));
-    learnButton.textContent = expanded ? '收起详情' : '打开详情';
-    panel.inert = !expanded;
-    panel.setAttribute('aria-hidden', String(!expanded));
+    const visible = expanded && !layout.hasAttribute('data-wide');
+    learnButton.setAttribute('aria-expanded', String(visible));
+    learnButton.querySelector('span').textContent = visible ? '收起' : '导览';
+    panel.inert = !visible;
+    panel.setAttribute('aria-hidden', String(!visible));
     write('history-map:learning-open:v1', expanded);
   };
   const saved = read('history-map:learning-open:v1', !small.matches);
   if (!saved) layout.dataset.learn = 'collapsed';
   syncPanel();
   new MutationObserver(syncPanel).observe(layout, { attributes: true, attributeFilter: ['data-learn'] });
-  learnButton.addEventListener('click', () => document.getElementById('learning-toggle')?.click());
+
   sideToggle.addEventListener('click', () => setSide(!layout.hasAttribute('data-sidebar-open'), true));
   backdrop.addEventListener('click', () => { setSide(false); sideToggle.focus(); });
   document.addEventListener('keydown', event => {
     if (event.defaultPrevented) return;
     if (small.matches && layout.hasAttribute('data-sidebar-open')) trapDrawerTab(event, side);
     if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
-    if (layout.hasAttribute('data-sidebar-open')) { setSide(false); sideToggle.focus(); }
+    if (layout.hasAttribute('data-wide')) { setWide(false); expand.focus(); }
+    else if (layout.hasAttribute('data-sidebar-open')) { setSide(false); sideToggle.focus(); }
     else if (small.matches && layout.dataset.learn !== 'collapsed') { layout.dataset.learn = 'collapsed'; learnButton.focus(); }
   });
   small.addEventListener('change', () => setSide(false));

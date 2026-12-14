@@ -57,3 +57,42 @@ export function prepareTrajectory(addresses) {
   const undated = points.filter((point) => !hasYear(point));
   return { points, dated, undated };
 }
+
+// 按世纪缩小时间轴每帧的候选集。跨世纪的记录同时属于多个桶，端点都包含。
+export function indexPointYears(records) {
+  const buckets = new Map();
+  for (const record of records) {
+    const { start_year, end_year } = record.feature.properties;
+    const first = Math.floor(Math.max(MIN_YEAR, start_year) / 100);
+    const last = Math.floor(Math.min(MAX_YEAR, end_year) / 100);
+    for (let i = first; i <= last; i++) {
+      if (!buckets.has(i)) buckets.set(i, []);
+      buckets.get(i).push(record);
+    }
+  }
+  return buckets;
+}
+
+// 网格锚定世界像素，平移时同一格始终显示同一地点。高倍率不再抽稀。
+export function selectMapPoints(records, year, bounds, zoom, project, selectedKey) {
+  // 每级细网格完整落在上一级的格子内，放大时不会用邻近地点替换原代表点。
+  const size = zoom < 6 ? 22 : zoom === 6 ? 11 : 0;
+  const cells = new Map();
+  const result = [];
+  for (const record of records) {
+    const p = record.feature.properties;
+    if (!existsInYear(p, year) || !bounds.contains(record.latlng)) continue;
+    if (!size || (selectedKey && record.key === selectedKey)) {
+      result.push(record);
+      continue;
+    }
+    if (record.zoom !== zoom) {
+      const { x, y } = project(record.latlng, zoom);
+      record.cell = `${Math.floor(x / size)},${Math.floor(y / size)}`;
+      record.zoom = zoom;
+    }
+    const previous = cells.get(record.cell);
+    if (!previous || record.priority > previous.priority) cells.set(record.cell, record);
+  }
+  return result.concat([...cells.values()]);
+}

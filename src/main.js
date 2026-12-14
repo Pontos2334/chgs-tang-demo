@@ -1,4 +1,4 @@
-import { initMap, getMap, setPointsVisible, setRegionsVisible, setBasemapSide, loadCustomPoints, onPlaceFocus } from './map.js';
+import { initBasePreviews, initMap, getMap, setPointsVisible, setRegionsVisible, setBasemapSide, loadCustomPoints, onPlaceFocus } from './map.js';
 import { initBasemap, setBasemapEnabled } from './basemap.js';
 import { initTimeline } from './timeline.js';
 import { initSearch } from './search.js';
@@ -10,22 +10,22 @@ import { initTabs } from './tabs.js';
 import { initShutdown } from './shutdown.js';
 import { initMapWorkspace } from './workspace.js';
 
-initMap();
-initBasemap(getMap());
-initTimeline();
-initLearningPanel();
-initSearch();
-initEditor();
-initFigures();
-initLayerControl();
-initLegend();
-initTabs();
-initMapWorkspace({ onPlaceFocus });
-loadCustomPoints(); // 从后端恢复自定义点（刷新不丢）
-initShutdown(); // 顶栏「停止服务」按钮
-
-// 所有模块装配完成（含 tang.geojson 静态 import 求值）后移除首屏 loading 遮罩。
-document.getElementById('app-loading')?.remove();
+export function start(points) {
+  initMap(points);
+  initBasemap(getMap());
+  initTimeline();
+  initLearningPanel();
+  initSearch();
+  initEditor();
+  initFigures();
+  initLayerControl();
+  initLegend();
+  initTabs();
+  initMapWorkspace({ onPlaceFocus });
+  loadCustomPoints(); // 从后端恢复自定义点（刷新不丢）
+  initShutdown(); // 顶栏「停止服务」按钮
+  document.getElementById('app-loading')?.remove();
+}
 
 /** sidebar 图层开关：绑定三个 checkbox（点 / 疆域面 / 历史栅格底图）。 */
 function initLayerControl() {
@@ -46,4 +46,19 @@ function initLayerControl() {
   };
   bindSide('basemap-left', 'left');
   bindSide('basemap-right', 'right');
+
+  initBasePreviews();
+  const picker = document.getElementById('basemap-left');
+  const previews = document.querySelectorAll('#base-gallery button');
+  const updatePreview = () => {
+    for (const button of previews) button.setAttribute('aria-pressed', String(button.dataset.base === picker.value));
+  };
+  for (const button of previews) {
+    button.addEventListener('click', () => {
+      picker.value = button.dataset.base;
+      picker.dispatchEvent(new Event('change'));
+    });
+  }
+  picker.addEventListener('change', updatePreview);
+  updatePreview();
 }

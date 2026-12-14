@@ -253,3 +253,181 @@ test('new point form keeps a failed save as a recoverable draft', async ({ page 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: 'test-results/map-mobile-clear.png' });
 });
+
+test('map expands with details collapsed and updates points after dragging and zooming', async ({ page }) => {
+  await ready(page);
+  await page.locator('#learning-toggle').click();
+  await page.locator('#map-expand').click();
+  await expect(page.locator('#sidebar')).toBeHidden();
+  await expect.poll(async () => (await page.locator('#map').boundingBox()).width).toBe(1366);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#sidebar')).toBeVisible();
+  await expect(page.locator('#learning-panel')).toBeHidden();
+  const bar = await page.locator('#timeline').boundingBox();
+  await page.locator('#tl-handle').hover();
+  await page.mouse.down();
+  await page.mouse.move(bar.x + bar.width * 0.92, bar.y + 30, { steps: 18 });
+  await page.mouse.up();
+  await expect(page.locator('#current-era')).toHaveText('清');
+  await page.locator('#map-reset-view').click();
+  await expect(page.locator('#density-hint')).toBeVisible();
+  await page.locator('#chk-points').uncheck();
+  await expect(page.locator('#map .map-label')).toHaveCount(0);
+  await page.locator('#chk-points').check();
+  await expect(page.locator('#map .map-label').first()).toBeVisible();
+  await page.locator('#map').focus();
+  await page.keyboard.press('Shift++');
+  await expect(page.locator('#density-hint')).toBeHidden();
+});
+
+test('a historical label opens its place and the legend tracks the active layers', async ({ page }) => {
+  await ready(page);
+  const legend = page.locator('#legend-list');
+  await expect(legend).toContainText('政区点');
+  await expect(legend).not.toContainText('省级面');
+  const label = page.locator('#map .map-label.featured').first();
+  await expect(label).toBeVisible();
+  const name = await label.textContent();
+  await label.click();
+  await expect(page.locator('.leaflet-popup-content')).toContainText(name);
+  await expect(page.locator('.learn-facts')).toContainText(name);
+  await page.locator('#chk-regions').check();
+  await expect(legend).toContainText('省级面');
+  await expect(page.locator('.leaflet-regions-pane path').first()).toBeAttached();
+  await page.locator('#chk-regions').uncheck();
+  await expect(page.locator('.leaflet-regions-pane path')).toHaveCount(0);
+});
+
+test('atlas controls support search, base previews, year stepping and a return to the era guide', async ({ page }) => {
+  await ready(page);
+  await page.keyboard.press('/');
+  await expect(page.locator('#search-input')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-base=terrain]').click();
+  await expect(page.locator('[data-base=terrain]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#map-compare').check();
+  await expect(page.locator('#basemap-left')).toHaveValue('terrain');
+  await page.locator('#basemap-left').selectOption('streets');
+  await page.locator('#map-compare').uncheck();
+  await expect(page.locator('[data-base=streets]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#year-next').click();
+  await expect(page.locator('#current-year')).toHaveText('742');
+  await page.locator('.learn-event').first().click();
+  await page.locator('#guide-back').click();
+  await expect(page.locator('#learning-title')).toHaveText('时代导览');
+  await page.locator('.tl-era').filter({ hasText: '明' }).click();
+  await expect(page.locator('#current-year')).toHaveText('1368');
+  await page.locator('#year-prev').click();
+  await expect(page.locator('#current-era')).toHaveText('元');
+});
+
+test('labels stay anchored through wheel, button and multi-level zoom, including hover and panel resize', async ({ page }) => {
+  await page.setViewportSize({ width: 1365, height: 851 });
+  await ready(page);
+  await expect(page.locator('.map-label.featured').first()).toBeVisible();
+  await page.evaluate(async () => {
+    const { getMap } = await import('/src/map.js');
+    const map = getMap();
+    const stats = window.zoomStats = { ends: 0, maxGap: 0, maxPositionError: 0, samples: 0 };
+    let sampling = false;
+    const sample = () => {
+      const box = map.getContainer().getBoundingClientRect();
+      map.eachLayer(layer => {
+        if (!layer.feature || !layer.getRadius) return;
+        const marker = layer.getElement().getBoundingClientRect();
+        if (!marker.width) return;
+        const x = marker.left + marker.width / 2;
+        const y = marker.top + marker.height / 2;
+        if (!sampling) {
+          const expected = map.latLngToContainerPoint(layer.getLatLng());
+          stats.maxPositionError = Math.max(stats.maxPositionError,
+            Math.hypot(x - box.left - expected.x, y - box.top - expected.y));
+        }
+        const label = layer.getTooltip()?.getElement()?.getBoundingClientRect();
+        if (!label) return;
+        // Leaflet 的 top 标签底边在点中心上方 6px。
+        stats.maxGap = Math.max(stats.maxGap, Math.hypot(x - label.left - label.width / 2, y - label.bottom - 6));
+        stats.samples++;
+      });
+      if (sampling) requestAnimationFrame(sample);
+    };
+    map.on('zoomstart', () => {
+      sampling = true;
+      requestAnimationFrame(() => {
+        // 模拟动画中指针扫过原先没有名称的点。
+        const candidate = Object.values(map._layers).find(layer => layer.feature && layer.getRadius && !layer.getTooltip());
+        candidate?.fire('mouseover');
+        sample();
+      });
+    });
+    map.on('zoomend', () => { sampling = false; stats.ends++; });
+  });
+  const waitZoom = async count => {
+    await page.waitForFunction(n => window.zoomStats.ends >= n, count);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
+  };
+  await page.locator('#map').hover({ position: { x: 320, y: 260 } });
+  await page.mouse.wheel(0, -360);
+  await waitZoom(1);
+  await page.locator('.leaflet-control-zoom-out').click();
+  await waitZoom(2);
+  await page.evaluate(async () => {
+    const { getMap } = await import('/src/map.js');
+    getMap().setZoom(5, { animate: false });
+  });
+  await page.evaluate(async () => {
+    const { getMap, focusPlace } = await import('/src/map.js');
+    getMap().panBy([17, 33], { animate: false });
+    focusPlace('长安县', { zoom: 8 });
+  });
+  await page.waitForFunction(async () => (await import('/src/map.js')).getMap().getZoom() === 8 && window.zoomStats.ends >= 3);
+  const stats = await page.evaluate(() => window.zoomStats);
+  expect(stats.samples).toBeGreaterThan(20);
+  expect(stats.maxGap).toBeLessThan(2);
+  expect(stats.maxPositionError).toBeLessThan(1);
+});
+
+test('graph zoom, filters, layout and expanded relations work together', async ({ page }) => {
+  await page.goto('/figures.html?id=1');
+  await expect(page.locator('#fp-graph canvas')).toBeVisible();
+  const zoom = page.locator('#fp-zoom output');
+  const initial = await zoom.textContent();
+  await page.getByRole('button', {name:'缩小'}).click();
+  await expect(zoom).not.toHaveText(initial);
+  await page.getByRole('button', {name:'适应画布'}).click();
+  await expect(zoom).toHaveText(initial);
+  await page.locator('[data-select="2"]').first().click();
+  await page.locator('[data-expand="2"]').click();
+  await expect(page.locator('#fp-stats strong').first()).toHaveText('4');
+  await page.locator('[data-layout="tree"]').click();
+  await page.locator('[data-cat=friend] input').uncheck();
+  await page.locator('#fp-all').click();
+  await expect(page.locator('[data-cat=friend] input')).toBeChecked();
+  await page.locator('#fp-wide').click();
+  await expect(page.locator('#fp-side')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-expand="2"]').click();
+  await expect(page.locator('#fp-stats strong').first()).toHaveText('3');
+});
+
+test('graph labels stay legible and connected balls follow a drag then settle', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/figures.html?id=1');
+  const root = page.locator('.network-root');
+  const friend = page.locator('.network-names [data-person="2"]');
+  await expect(friend).toBeVisible();
+  await page.waitForFunction(() => document.querySelector('.network-root')?.style.top);
+  await page.waitForTimeout(1000);
+  const start = await friend.boundingBox();
+  const center = await root.boundingBox();
+  const x = center.x + center.width / 2, y = center.y + center.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 90, y, {steps: 6});
+  await expect.poll(async () => (await friend.boundingBox()).x).toBeGreaterThan(start.x + 18);
+  await page.mouse.up();
+  await expect.poll(async () => (await friend.boundingBox()).x).toBe(start.x);
+  for (let i=0; i<3; i++) await page.getByRole('button', {name:'缩小'}).click();
+  await expect(friend).toBeVisible();
+  expect(await friend.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
+});

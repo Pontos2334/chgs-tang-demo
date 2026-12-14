@@ -14,7 +14,7 @@ export function initEditor() {
   L.Icon.Default.imagePath = '';
   L.Icon.Default.mergeOptions({ iconUrl: markerIconUrl, iconRetinaUrl: markerRetinaUrl, shadowUrl: markerShadowUrl });
   const map = getMap();
-  map.pm.addControls({ position: 'topright', drawMarker: true, drawPolyline: false, drawRectangle: false, drawPolygon: false,
+  map.pm.addControls({ position: 'bottomright', drawMarker: true, drawPolyline: false, drawRectangle: false, drawPolygon: false,
     drawCircle: false, drawCircleMarker: false, drawText: false, cutPolygon: false, rotateMode: false, editMode: false, dragMode: false, removalMode: false });
   map.pm.setLang('zh');
   const createAt = (latlng) => openPointForm({ map, latlng, onSubmit: async (props, location) => {
@@ -28,7 +28,7 @@ export function initEditor() {
   const panel = document.getElementById('tab-panel-editor');
   if (!panel) return;
   const sec = document.createElement('div');
-  sec.innerHTML = '<div class="panel-sub">我的标注</div><p class="basemap-hint">点击右上角标记工具，再在地图上选择位置。地点属性保存到本机数据库。</p>'
+  sec.innerHTML = '<div class="panel-sub">我的标注</div><p class="basemap-hint">点击右下角标记工具，再在地图上选择位置。地点属性保存到本机数据库。</p>'
     + '<button type="button" id="restore-point-draft">恢复地点草稿</button>'
     + '<div class="panel-sub">导出地图数据</div><label for="export-scope">导出范围</label>'
     + '<select id="export-scope"><option value="mine">仅我的标注</option><option value="year">当前年份</option><option value="all">全部历史点与疆域</option></select>'

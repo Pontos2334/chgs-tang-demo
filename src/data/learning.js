@@ -245,9 +245,11 @@ export const placeAliases = [
 ];
 
 export const mapLegends = [
+  { layer: 'points', label: '政区点', className: 'legend-point', note: '缩小时仅显示部分地点，放大可查看全部' },
+  { layer: 'points', label: '重点地名', className: 'legend-featured', note: '优先显示沿革专题中的常用地名' },
+  { layer: 'points', label: '羁縻州及部族政区', className: 'legend-tribe', note: '包括赕、部、诏、国等' },
   { label: '府州郡面', className: 'legend-prefecture', note: 'CHGIS 政区面，覆盖随朝代差异较大' },
   { label: '省级面', className: 'legend-province', note: '方镇、行省、布政司等较大行政区' },
   { label: '割据政权', className: 'legend-regime', note: '代表性政权范围，不等于逐年精确边界' },
   { label: '羁縻/土司', className: 'legend-jimi', note: '边疆或间接治理类型' },
-  { label: '政区点', className: 'legend-point', note: 'CHGIS V6 县级点，覆盖相对完整' },
 ];

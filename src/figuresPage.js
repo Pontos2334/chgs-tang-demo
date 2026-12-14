@@ -6,7 +6,7 @@ import { figures as figuresApi } from './api.js';
 import {
   renderFigureGraph,
   destroyFigureGraph,
-  setLayout,
+  setLayout, adjustView,
   setSelected,
   setHiddenTypes,
   getRelationCategories,
@@ -30,7 +30,7 @@ let currentData = null;        // 当前 {nodes,edges}，供布局切换/筛选�
 let currentFocusId = null;     // 焦点人物 id
 let selectedId = null;         // 当前选中（详情卡）节点 id
 let hiddenTypes = new Set();   // 图例隐藏的大类 key
-let layoutType = 'force';      // force | radial | dagre
+let layoutType = 'group';      // group | radial | tree
 let selectController, detailController, selectVersion = 0, detailVersion = 0, searchBox;
 let selectedDetail = null, resizeObserver;
 const SESSION_KEY = 'chgs.figures.session';
@@ -61,7 +61,7 @@ function fy(y) {
   return y == null ? '' : (Number(y) < 0 ? `前${-y}` : `${y}`);
 }
 
-/** 把当前 currentData + 状态（布局/筛选/选中）渲染进 G6 画布。 */
+/** 把当前 currentData + 状态（布局/筛选/选中）渲染进图谱画布。 */
 function renderGraph() {
   if (!currentData || !currentData.nodes?.length) return;
   emptyEl.style.display = 'none';
@@ -76,6 +76,7 @@ function renderGraph() {
       selectedId,
       onNodeSelect: (id) => onNodeSelect(id),
       onError: toast,
+      onZoom: value => { document.querySelector('#fp-zoom output').textContent = value + '%'; },
       onDataChange: (data) => {
         currentData = { ...currentData, ...data };
         renderLegend();
@@ -89,7 +90,9 @@ function renderGraph() {
 /** 点击节点：拉详情+活动地填右侧栏 + 设为选中高亮 + 重渲染（更新节点视觉）。
  *  不拉 relations（点节点要快）；邻居关系从当前已加载网络提取。 */
 async function onNodeSelect(id) {
-  if (selectedDetail?.figure.id === id) { setSelected(id); window.dispatchEvent(new CustomEvent('figure:detail')); return; }
+  setSelected(id);
+  if (selectedDetail?.figure.id === id) { window.dispatchEvent(new CustomEvent('figure:detail')); return; }
+  selectedDetail = null;
   detailController?.abort(); detailController = new AbortController();
   const version = ++detailVersion; const options = { signal: detailController.signal };
   detailMessage('正在加载人物详情…'); window.dispatchEvent(new CustomEvent('figure:detail'));
@@ -102,7 +105,7 @@ async function onNodeSelect(id) {
     if (version !== detailVersion) return;
     selectedId = id; selectedDetail = { figure, addresses, offices };
     renderDetail(figure, addresses, offices, extractNeighbors(id));
-    setSelected(id); saveSession();
+    saveSession();
   } catch (e) {
     if (e.name === 'AbortError' || version !== detailVersion) return;
     detailMessage('人物详情加载失败，请检查连接。', () => onNodeSelect(id));
@@ -123,7 +126,8 @@ function extractNeighbors(figureId) {
     if (otherId == null) continue;
     const cat = categoryOf(e.type);
     (groups[cat.key] = groups[cat.key] || []).push({
-      type: e.type || '关系',
+      type: (e.type || '关系').replaceAll('Y', nameById.get(e.to) || '对方'),
+      incoming: e.to === figureId,
       id: otherId,
       name: nameById.get(otherId) || `#${otherId}`,
     });
@@ -196,39 +200,39 @@ function renderDetail(figure, addresses, offices, neighbors) {
       const list = neighbors[c.key];
       const shown = list.slice(0, 6);
       const more = list.length - shown.length;
-      const itemHtml = (it) => `<button type="button" class="fp-rel-item" data-select="${esc(it.id)}">${esc(it.type)}→${esc(it.name)}</button>`;
+      const itemHtml = (it) => `<button type="button" class="fp-rel-item" title="${it.incoming ? '该人物指向当前人物' : '当前人物指向该人物'}" data-select="${esc(it.id)}"><b>${esc(it.name)}</b><span>${it.incoming ? '→' : '←'} ${esc(it.type)}</span> ›</button>`;
       return `<div class="fp-rel-group">
           <div class="fp-rel-cat"><i class="fp-rel-dot" style="background:${c.color}"></i>${esc(c.label)}<span class="fp-rel-cat-n">${list.length}</span></div>
           <div class="fp-rel-items">${shown.map(itemHtml).join('')}</div>${more > 0 ? `<details class="fp-more"><summary>展开其余 ${more} 条关系</summary><div class="fp-rel-items">${list.slice(6).map(itemHtml).join('')}</div></details>` : ''}
         </div>`;
     }).join('');
   const relHtml = groupsHtml
-    ? `<div class="fp-card-sec"><div class="fp-card-sec-title">当前网络中的关系</div>${groupsHtml}</div>`
+    ? `<div class="fp-card-sec">${groupsHtml}</div>`
     : '<p class="fp-hint">该人物在当前网络中没有连线。</p>';
 
   const isFocus = figure.id === currentFocusId;
   const relationPage = relationPageFor(figure.id);
   detailBodyEl.innerHTML = `
-    <div class="fp-card-facts">
-      <div class="k">人物</div><div class="v">${esc(figure.name)}</div>
-      ${figure.dynasty ? `<div class="k">朝代</div><div class="v">${esc(figure.dynasty)}</div>` : ''}
-      ${life ? `<div class="k">生卒</div><div class="v">${esc(life)}</div>` : ''}
-      ${figure.gender ? `<div class="k">性别</div><div class="v">${esc(figure.gender)}</div>` : ''}
-      ${figure.entry ? `<div class="k">入仕</div><div class="v">${esc(figure.entry)}${figure.entry_year != null ? ` · ${esc(fy(figure.entry_year))}` : ''}</div>` : ''}
-      ${figure.cbdb_pid != null ? `<div class="k">CBDB</div><div class="v">${esc(figure.cbdb_pid)}</div>` : ''}
+    <div class="fp-profile">
+      <small>${isFocus ? '中心人物' : '关联人物'}</small>
+      <h2>${esc(figure.name)}</h2>
+      ${[figure.dynasty,life,figure.gender].filter(Boolean).map(esc).join('　·　')}
     </div>
-    ${figure.intro ? `<div class="fp-card-intro">${esc(figure.intro)}</div>` : ''}
-    ${addrGroupedHtml(addresses)}
-    ${officesHtml(offices)}
-    ${relHtml}
-    <div class="fp-card-sec fp-relation-actions">
-      ${relationPage ? `<p class="fp-hint">此人物已载入 ${relationPage.nextOffset} / ${relationPage.total} 条关系记录。</p>` : ''}
-      ${!isFocus ? `<button class="fp-focus-btn" type="button" data-expand="${esc(figure.id)}">${isNodeExpanded(figure.id) ? '收起此人的扩展关系' : '展开此人的关系'}</button>` : ''}
-      ${relationPage?.hasMore ? `<button class="fp-focus-btn" type="button" data-more-relations="${esc(figure.id)}">继续载入此人的关系（每次最多 150 条）</button>` : ''}
+    <div class="fp-relation-actions">
+      ${!isFocus ? `<button data-expand="${figure.id}">${isNodeExpanded(figure.id) ? '收起关系' : '展开关系'}</button><button data-focus="${figure.id}">设为中心</button>` : ''}
+      ${relationPage ? `<p>已载入 ${relationPage.nextOffset} / ${relationPage.total} 条关系记录</p>` : ''}
+      ${relationPage?.hasMore ? `<button data-more-relations="${figure.id}">＋ 继续加载关系</button>` : ''}
     </div>
-    ${!isFocus
-      ? `<button class="fp-focus-btn" type="button" data-focus="${esc(figure.id)}">以此人为中心重绘网络</button>`
-      : `<p class="fp-hint">这是当前网络的中心人物。</p>`}`;
+    <div class="fp-tabs"><button data-tab="relations" aria-pressed="true">人物关系</button><button data-tab="life" aria-pressed="false">生平与仕历</button></div>
+    <section data-section="relations">${relHtml}</section>
+    <section data-section="life" hidden>
+      ${figure.intro ? `<p>${esc(figure.intro)}</p>` : ''}
+      ${figure.entry ? `<p>入仕　${esc(figure.entry)} ${esc(fy(figure.entry_year))}</p>` : ''}
+      ${addrGroupedHtml(addresses)}
+      ${officesHtml(offices)}
+      <p class="fp-hint">CBDB · ${esc(figure.cbdb_pid ?? '暂无编号')}</p>
+    </section>`;
+  detailBodyEl.parentElement.scrollTop = 0;
 }
 
 /** 图例：聚合当前 edges 到 5+1 大类，渲染勾选项 + 数量。 */
@@ -239,10 +243,14 @@ function renderLegend() {
     const c = categoryOf(e.type);
     counts[c.key] = (counts[c.key] || 0) + 1;
   }
+  const root = currentData.nodes.find(n => n.id === currentFocusId);
+  document.getElementById('fp-stats').innerHTML = `
+    <small>中心人物</small><h2>${esc(root?.name)}</h2>
+    <div><span><strong>${currentData.nodes.length}</strong> 人物</span><span><strong>${currentData.edges.length}</strong> 关系</span></div>`;
   legendEl.innerHTML = '';
   cats.forEach((cat) => {
     const n = counts[cat.key] || 0;
-    if (n === 0 && cat.key === 'other') return; // 无「其他」边则不显示该行
+
     const li = document.createElement('li');
     const off = hiddenTypes.has(cat.key);
     li.className = off ? 'is-off' : '';
@@ -255,7 +263,7 @@ function renderLegend() {
       if (event.target.checked) hiddenTypes.delete(cat.key);
       else hiddenTypes.add(cat.key);
       li.classList.toggle('is-off', !event.target.checked);
-      setHiddenTypes(hiddenTypes); // 轻量更新边显隐，不重跑布局、不丢展开
+      setHiddenTypes(hiddenTypes);
       saveSession();
     });
     legendEl.appendChild(li);
@@ -276,17 +284,19 @@ async function selectFigure(id, options = {}) {
       figuresApi.offices(id, requestOptions),
     ]);
     if (version !== selectVersion) return;
+    detailController?.abort(); detailVersion++;
     currentData = rel || { nodes: [], edges: [] };
     if (options.restore?.graph?.nodes?.length) currentData = { ...currentData, nodes: options.restore.graph.nodes, edges: options.restore.graph.edges };
+    if (currentFocusId && currentFocusId !== id) hiddenTypes.clear();
     currentFocusId = id;
     selectedId = id;
     selectedDetail = { figure, addresses, offices };
-    renderLegend();
-    renderDetail(figure, addresses, offices, extractNeighbors(id));
+
     if (!currentData.nodes?.length) {
       emptyEl.style.display = 'flex';
       emptyEl.querySelector('.fp-empty-title').textContent = `${figure.name} 暂无关系数据`;
       destroyFigureGraph();
+      renderDetail(figure, addresses, offices, {});
       return;
     }
     renderGraph();
@@ -295,12 +305,13 @@ async function selectFigure(id, options = {}) {
     if (options.history !== false && previous !== String(id)) history.pushState(null, '', url);
     else history.replaceState(null, '', url);
     if (options.restore?.selectedId && options.restore.selectedId !== id) onNodeSelect(options.restore.selectedId);
-    saveSession();
     // 同步搜索框文案
-    if (searchInput) searchInput.value = figure.name;
-    if (resultsEl) resultsEl.style.display = 'none';
+    searchInput.value = figure.name;
+    document.querySelector('.search-clear').hidden = false;
+    searchBox.close();
   } catch (e) {
     if (e.name === 'AbortError' || version !== selectVersion) return;
+    window.dispatchEvent(new CustomEvent('figure:detail'));
     detailMessage('人物加载失败，请检查连接后重试。', () => selectFigure(id, options));
   }
 }
@@ -324,11 +335,46 @@ export function initFiguresPage() {
   }
   searchBox = createFigureSearch({ input: searchInput, results: resultsEl, dynasty: dynastySelect, onSelect: selectFigure });
 
+  document.querySelectorAll('.examples button').forEach(button => button.onclick = event => {
+    event.stopPropagation();
+    searchInput.value = button.textContent;
+    if (document.activeElement === searchInput) searchBox.refresh();
+    else searchInput.focus();
+  });
+  document.querySelectorAll('[data-scale]').forEach(button => button.onclick = () => adjustView(Number(button.dataset.scale)));
+  document.getElementById('fp-all').onclick = () => {
+    hiddenTypes.clear();
+    setHiddenTypes(hiddenTypes);
+    renderLegend();
+    saveSession();
+  };
+
+  const wide = document.getElementById('fp-wide');
+  wide.onclick = () => {
+    const active = document.getElementById('fp-app').classList.toggle('wide');
+    wide.textContent = active ? '恢复侧栏' : '隐藏侧栏';
+    wide.setAttribute('aria-pressed',String(active));
+    resizeFigureGraph();
+  };
+  window.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && wide.getAttribute('aria-pressed') === 'true') wide.click();
+  });
+  window.addEventListener('figure:detail', () => {
+    if (wide.getAttribute('aria-pressed') === 'true') wide.click();
+  });
+
+  function showLayout() {
+    layoutBtns.forEach(btn => {
+      const active = btn.dataset.layout === layoutType;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+  }
   // 布局切换（切布局但不丢已展开节点）
   layoutBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       layoutType = btn.dataset.layout;
-      layoutBtns.forEach((b) => b.classList.toggle('is-active', b === btn));
+      showLayout();
       setLayout(layoutType);
       saveSession();
     });
@@ -339,7 +385,17 @@ export function initFiguresPage() {
     const btn = e.target.closest('[data-focus]');
     if (btn) selectFigure(Number(btn.dataset.focus));
     const neighbor = e.target.closest('[data-select]');
-    if (neighbor) onNodeSelect(Number(neighbor.dataset.select));
+    if (neighbor) {
+      const id = Number(neighbor.dataset.select);
+      if (hiddenTypes.size) document.getElementById('fp-all').click();
+      setSelected(id, true);
+      onNodeSelect(id);
+    }
+    const tab = e.target.closest('[data-tab]');
+    if (tab) {
+      detailBodyEl.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-pressed', b === tab));
+      detailBodyEl.querySelectorAll('[data-section]').forEach(panel => panel.hidden = panel.dataset.section !== tab.dataset.tab);
+    }
     const action = e.target.closest('[data-expand], [data-more-relations]');
     if (action) {
       action.disabled = true; const label = action.textContent; action.textContent = '正在加载关系…';
@@ -351,7 +407,7 @@ export function initFiguresPage() {
     }
   });
 
-  // 离开页面清理 G6（防泄漏）
+  // 离开页面清理图谱（防泄漏）
   window.addEventListener('beforeunload', () => { saveSession(); searchBox?.destroy(); selectController?.abort(); detailController?.abort(); resizeObserver?.disconnect(); destroyFigureGraph(); });
 
   // 窗口和抽屉尺寸变化只调整画布，保留已展开的节点与视图
@@ -366,10 +422,10 @@ export function initFiguresPage() {
   try { saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null'); } catch { /* ignore corrupt session */ }
   const initId = params.get('id') || saved?.focusId;
   if (saved && String(saved.focusId) === String(initId)) {
-    layoutType = ['force', 'radial', 'dagre'].includes(saved.layoutType) ? saved.layoutType : 'force';
+    layoutType = ['group', 'radial', 'tree'].includes(saved.layoutType) ? saved.layoutType : 'group';
     hiddenTypes = new Set(saved.hiddenTypes || []);
-    layoutBtns.forEach(btn => btn.classList.toggle('is-active', btn.dataset.layout === layoutType));
   }
+  showLayout();
   const returnLink = document.querySelector('.fp-back');
   if (returnLink && params.get('return')) { try { const back = new URL(params.get('return'), location.href); if (back.origin === location.origin && back.pathname === '/') returnLink.href = back.href; } catch { /* keep safe default */ } }
   window.addEventListener('popstate', () => { const id = new URLSearchParams(location.search).get('id'); if (id && /^\d+$/.test(id)) selectFigure(Number(id), { history: false }); });

@@ -3,24 +3,27 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>中国历史地图 · CHGS Demo</title>
+  <title>中国历史地图 · CHGS</title>
   <link rel="stylesheet" href="node_modules/leaflet/dist/leaflet.css" />
   <link rel="stylesheet" href="node_modules/@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css" />
   <link rel="stylesheet" href="/src/styles.css" />
 </head>
 <body>
   <div id="app">
-    <!-- 首屏加载遮罩：tang.geojson（~2.7MB）静态 import 期间显示，init 完由 main.js 移除 -->
+    <!-- 首屏加载遮罩：并行加载地图和历史数据，init 完由 main.js 移除 -->
     <div id="app-loading" role="status" aria-live="polite"><div class="spinner"></div><div class="loading-text">正在加载历史地图…</div><button class="loading-retry toolbar-btn" type="button" hidden>重新加载</button></div>
 
     <header id="topbar">
       <button id="sidebar-toggle" class="toolbar-btn mobile-only" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="打开功能面板">☰ 功能</button>
-      <div class="brand">中国历史地图 <span class="brand-sub">CHGS Demo</span></div>
+      <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="9" fill="#b44b32"/><path d="M5 30 15 10l9 20M9 30l6-12 6 12m-3-11 4-6 12 17H5m16-8 3-3 7 11m-6 0 2-4" fill="none" stroke="#fff7e7" stroke-width="1.8" stroke-linejoin="round"/><circle cx="29" cy="10" r="3" fill="#ffe4b8"/></svg>中国历史地图</div>
       <div class="search-wrap">
-        <input id="search-input" type="search" aria-label="搜索历史地名或今名" placeholder="搜索古地名 / 今名，如 幽州、北京…" autocomplete="off" />
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        <input id="search-input" type="search" aria-label="搜索历史地名或今名" placeholder="搜索古地名或今名，如长安、西安" autocomplete="off" />
+        <kbd aria-hidden="true">/</kbd>
         <ul id="search-results" class="search-results"></ul>
       </div>
-      <details class="app-menu"><summary aria-label="更多操作">更多 ▾</summary><div class="app-menu-body">
+      <button id="map-expand" type="button" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg><span>展开地图</span></button>
+      <details class="app-menu"><summary aria-label="更多操作"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.1m6.9 0h.1m6.9 0h.1"/></svg></summary><div class="app-menu-body">
         <button id="map-share-view" type="button">复制当前视图链接</button>
         <button id="stop-service-btn" class="stop-btn" type="button" title="停止后端与前端服务">⏻ 停止服务</button>
       </div></details>
@@ -30,8 +33,10 @@
       <aside id="sidebar">
         <!-- ① 常驻年份区：永远可见，最重要的当前状态 -->
         <div class="sidebar-year-box">
-          <div id="current-year" class="current-year">741</div>
-          <div id="current-era" class="current-era">唐</div>
+          <div class="era-cover">
+            <div id="current-era" class="current-era">唐</div>
+            <button type="button" id="current-year" class="current-year">741</button>
+          </div>
         </div>
 
         <!-- ② Tab 栏：低频内容收进 Tab，不再平铺 -->
@@ -57,25 +62,31 @@
         <!-- ③ Tab panel 容器：只显示当前 Tab -->
         <div class="sidebar-panels">
           <section id="tab-panel-layers" class="tab-panel" role="tabpanel" aria-labelledby="tab-layers">
-            <div class="panel-sub">图层</div>
+            <div class="panel-sub">历史图层</div>
             <ul class="layers">
-              <li><label><input type="checkbox" id="chk-histbase" /> 历史栅格底图</label></li>
-              <li><label><input type="checkbox" id="chk-regions" /> 疆域 / 政区面</label></li>
-              <li><label><input type="checkbox" id="chk-points" checked /> 政区点</label></li>
+              <li><label><input type="checkbox" id="chk-points" checked /><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>政区点</label></li>
+              <li><label><input type="checkbox" id="chk-regions" /><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3ZM9 3v15m6-12v15"/></svg>疆域与政区边界</label></li>
+              <li><label><input type="checkbox" id="chk-histbase" /><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM4 16l5-5 4 4 3-3 4 4M15 8h.1"/></svg>历史栅格底图</label></li>
             </ul>
             <div id="histbase-hint" class="basemap-hint"></div>
 
-            <div class="panel-sub">底图对比</div>
-            <label class="comparison-switch"><input id="map-compare" type="checkbox" /> 开启左右分屏对比</label>
+            <div class="base-heading"><div class="panel-sub">底图样式</div>
+              <label class="comparison-switch"><input id="map-compare" type="checkbox" /> 分屏对比</label>
+            </div>
+            <div id="base-gallery" role="group" aria-label="底图样式">
+              <button type="button" data-base="streets"><span></span>街道</button>
+              <button type="button" data-base="terrain"><span></span>地势</button>
+              <button type="button" data-base="satellite"><span></span>卫星</button>
+            </div>
             <div class="basemap-pick">
-              <label class="basemap-pick-label">左半屏
+              <label class="basemap-pick-label"><span id="base-label">主底图</span>
                 <select id="basemap-left">
                   <option value="streets" selected>街道（今）</option>
                   <option value="satellite">卫星</option>
                   <option value="terrain">地势（晕渲）</option>
                 </select>
               </label>
-              <label class="basemap-pick-label">右半屏
+              <label class="basemap-pick-label" id="compare-picker">右半屏
                 <select id="basemap-right">
                   <option value="streets">街道（今）</option>
                   <option value="satellite" selected>卫星</option>
@@ -83,11 +94,13 @@
                 </select>
               </label>
             </div>
-            <div class="basemap-hint">拖中央竖线左右对照</div>
+            <div class="basemap-hint" id="compare-hint">拖动中间的分界线对照两侧底图</div>
 
-            <div class="panel-sub">图例 / 可信度</div>
-            <ul id="legend-list" class="legend-list"></ul>
-            <p class="data-note">点数据覆盖相对完整；面数据按朝代覆盖不均，代表断面不等于逐年精确边界。</p>
+            <div id="map-legend">
+              <div class="panel-sub">图例</div>
+              <ul id="legend-list" class="legend-list"></ul>
+              <p id="region-note" class="data-note">政区边界覆盖随朝代而异，仅供参考。</p>
+            </div>
           </section>
 
           <section id="tab-panel-figures" class="tab-panel" role="tabpanel" aria-labelledby="tab-figures" hidden>
@@ -122,27 +135,34 @@
       </aside>
 
       <section class="map-stage" aria-label="历史地图工作区">
-        <div id="map" tabindex="0" aria-label="历史地图；聚焦后用左右键微调年份"></div>
+        <div id="map" tabindex="0" aria-label="历史地图；聚焦后用方向键平移"></div>
+        <div id="map-key"><span id="mobile-year"></span><span id="density-hint">放大查看更多政区点</span></div>
         <div class="map-actions" aria-label="地图操作">
-          <button id="map-reset-view" type="button" title="回到全国视野">全国</button>
-          <button id="map-focus-selected" type="button" title="回到选中地点">选中地点</button>
-          <button id="learning-open-btn" type="button" aria-controls="learning-panel" aria-expanded="true">详情</button>
+          <button id="map-reset-view" type="button" title="回到全国视野"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v4m0 12v4M2 12h4m12 0h4m-2 0a8 8 0 1 1-16 0 8 8 0 1 1 16 0M12 11v2"/></svg>全国</button>
+          <button id="map-focus-selected" type="button" title="回到选中地点"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>定位</button>
+          <button id="learning-open-btn" type="button" aria-controls="learning-panel" aria-expanded="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6C8 3 4 4 2 5v14c3-1 6-2 10 1 4-3 7-2 10-1V5c-3-1-6-2-10 1v14"/></svg><span>导览</span></button>
         </div>
       </section>
-      <aside id="learning-panel">
+      <aside id="learning-panel" data-mode="era">
         <div class="learning-head">
+          <button id="guide-back" type="button" aria-label="返回时代导览" title="返回时代导览"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg></button>
           <h2 id="learning-title">学习面板</h2>
-          <button id="learning-toggle" type="button" class="learning-toggle" aria-expanded="true" aria-label="收起或展开学习面板" title="收起/展开">▶</button>
+          <button id="learning-toggle" type="button" class="learning-toggle" aria-expanded="true" aria-label="收起或展开学习面板" title="收起/展开">收起</button>
         </div>
         <div id="learning-body"></div>
       </aside>
     </main>
 
     <footer id="timeline-bar">
-      <div class="tl-label">前 763 · 先秦</div>
+      <div class="playback">
+        <button type="button" id="year-prev" aria-label="上一年" title="上一年"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+        <button type="button" id="tl-play" aria-label="播放时间轴" title="播放或暂停" aria-pressed="false"></button>
+        <button type="button" id="year-next" aria-label="下一年" title="下一年"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+      </div>
+      <div class="tl-label">前 763 年</div>
       <div id="timeline"></div>
-      <div class="tl-label">1911 · 清</div>
-      <button id="tl-play" type="button">▶ 播放</button>
+      <div class="tl-label">1911 年</div>
+
       <span id="status-indicator" hidden></span>
     </footer>
   </div>

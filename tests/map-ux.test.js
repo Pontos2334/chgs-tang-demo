@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import * as helpers from '../src/mapUx.js';
+import { placeNotes } from '../src/data/learning.js';
 import { fingerprintOf } from '../src/fingerprint.js';
 
 test('year input rejects empty, fractional, out of range and year zero values', () => {
@@ -106,6 +107,7 @@ async function mapHarness({ query = '', stored = {}, request, historyData } = {}
     getCenter() { return center; }, getZoom() { return zoom; },
     flyTo(latlng, value) { center = Array.isArray(latlng) ? { lat: latlng[0], lng: latlng[1] } : latlng; zoom = value; },
     fitBounds() {}, closePopup() {}, invalidateSize() {},
+    project(ll) { return { x: ll.lng, y: ll.lat }; },
     getBounds() { return { pad() { return this; }, contains() { return true; } }; },
     latLngToContainerPoint(ll) { return { x: ll.lng, y: ll.lat }; },
   };
@@ -119,7 +121,7 @@ async function mapHarness({ query = '', stored = {}, request, historyData } = {}
     openPopup() { this.open = true; return this; },
     bindTooltip(content) { this.tooltip = content; return this; },
     getTooltip() { return this.tooltip; }, unbindTooltip() { this.tooltip = null; },
-    getLatLng() { return this.latlng; }, setStyle() {},
+    getLatLng() { return this.latlng; }, setRadius(radius) { this.options.radius = radius; }, setStyle() {},
     toGeoJSON() { return structuredClone(this.feature); },
   });
   const L = {
@@ -148,8 +150,7 @@ async function mapHarness({ query = '', stored = {}, request, historyData } = {}
     static revokeObjectURL() {}
   }
   const api = await evaluateModule('../src/map.js', {
-    ...helpers, L, fingerprintOf, console, Blob, URL: TestURL, URLSearchParams, AbortController,
-    tangData: historyData || { features: [point('长安县', 417, 447, 112.38794, 37.728626), point('长安县', 703, 1911, 108.90698, 34.24642)] },
+    ...helpers, L, createPointFactory: () => L.circleMarker, placeNotes, fingerprintOf, console, Blob, URL: TestURL, URLSearchParams, AbortController,
     document: doc, window: { location: { search: query, pathname: '/', origin: 'http://localhost' }, addEventListener() {}, prompt() {} },
     localStorage: { getItem: () => JSON.stringify(stored), setItem() {} },
     navigator: { clipboard: { async writeText(value) { shared = value; } } },
@@ -163,7 +164,7 @@ async function mapHarness({ query = '', stored = {}, request, historyData } = {}
       return { ok: true, async json() { return { type: 'FeatureCollection', features: [point(era + '政区', -763, 1911, 110, 36, { dynasty: era, kind: 'territory' })] }; } };
     },
   }, ['initMap', 'applyYear', 'searchPlaces', 'focusPlace', 'addCustomPoint', 'removeCustomPoint', 'exportGeoJSON', 'ensureRegionsForEra', 'getMapViewState', 'shareMapView', 'showFigureTrajectory', 'setRegionsVisible', 'restoreRegionSelection']);
-  api.initMap();
+  api.initMap(historyData?.features || [point('长安县', 417, 447, 112.38794, 37.728626), point('长安县', 703, 1911, 108.90698, 34.24642)]);
   return { api, map, elements, requests, downloads, timeoutDelays, markers, polylines, notifications, getShared: () => shared };
 }
 
@@ -326,4 +327,33 @@ test('timeline leaves focused controls alone and validates its persistent year i
   elements.timeline.fire('keydown', { key: 'ArrowRight', target: input }); assert.equal(getCurrentYear(), -100);
   elements.timeline.fire('keydown', { key: 'ArrowRight' }); assert.equal(getCurrentYear(), -99);
   assert.equal(elements['current-year'].textContent, '前 99 年');
+});
+
+test('point index preserves inclusive dates across centuries, viewport and zoom levels', () => {
+  const record = (key, start, end, x, priority) => ({
+    feature: point(key, start, end, x, 1), key, priority, latlng: { x, y: 1 },
+  });
+  const a = record('县', -101, 101, 1, 0);
+  const b = record('州', -100, 100, 2, 1);
+  const outside = record('远处', -101, 101, 200, 2);
+  const index = helpers.indexPointYears([a, b, outside]);
+  const select = (year, zoom, key) => helpers.selectMapPoints(
+    index.get(Math.floor(year / 100)), year, { contains: ll => ll.x < 100 }, zoom, ll => ll, key);
+  assert.deepEqual(select(-101, 4), [a]);
+  assert.deepEqual(select(-100, 4), [b]);
+  assert.deepEqual(select(100, 4, '县'), [a, b]);
+  assert.deepEqual(select(100, 7), [a, b]);
+  assert.deepEqual(select(101, 4), [a]);
+  assert.deepEqual(select(102, 4), []);
+});
+
+test('zooming in preserves representatives on either side of a grid boundary', () => {
+  const points = [23, 21].map(x => ({
+    feature: point(String(x), 700, 800, x, 0), latlng: { x, y: 0 }, priority: 0,
+  }));
+  const project = ({ x, y }, z) => ({ x: x * 2 ** (z - 4), y });
+  for (const zoom of [4, 5, 6, 7]) {
+    const visible = helpers.selectMapPoints(points, 741, { contains: () => true }, zoom, project);
+    assert.deepEqual(visible, points);
+  }
 });

@@ -1,70 +1,133 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>人物网络图谱 · 中国历史地图</title>
-  <link rel="stylesheet" href="/src/figures.css" />
-</head>
-<body>
-  <div id="fp-app">
-    <!-- 顶栏 -->
-    <header id="fp-topbar">
-      <div class="fp-brand">人物网络图谱 <span class="fp-brand-sub">CBDB · 全朝代</span></div>
-      <div class="fp-search-wrap">
-        <select id="fp-dynasty" class="dynasty-select" aria-label="按朝代筛选人物"></select>
-        <input id="fp-search-input" type="search" aria-label="搜索历史人物，支持简繁体" placeholder="搜索人物，如 李白、杜甫、白居易…" autocomplete="off" />
-        <ul id="fp-results" class="fp-results"></ul>
-      </div>
-      <button id="fp-filter-toggle" class="toolbar-btn fp-mobile-only" type="button" aria-controls="fp-side" aria-expanded="false">筛选</button>
-      <button id="fp-detail-toggle" class="toolbar-btn fp-mobile-only" type="button" aria-controls="fp-detail" aria-expanded="false">详情</button>
-      <a class="fp-back" href="/" title="返回历史地图">← 返回地图</a>
-      <details class="app-menu"><summary aria-label="更多操作">更多 ▾</summary><div class="app-menu-body"><button id="stop-service-btn" class="stop-btn" type="button">⏻ 停止服务</button></div></details>
-    </header>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>人物网络图谱 · 中国历史地图</title>
+    <link rel="stylesheet" href="/src/figures.css" />
+  </head>
+  <body>
+    <div id="fp-app">
+      <!-- 顶栏 -->
+      <header id="fp-topbar">
+        <div class="fp-brand">
+          <svg viewBox="0 0 40 40" aria-hidden="true">
+            <rect width="40" height="40" rx="9" fill="#b44b32" />
+            <path
+              d="M5 30 15 10l9 20M9 30l6-12 6 12m-3-11 4-6 12 17H5m16-8 3-3 7 11m-6 0 2-4"
+              fill="none"
+              stroke="#fff7e7"
+              stroke-width="1.8"
+              stroke-linejoin="round"
+            />
+            <circle cx="29" cy="10" r="3" fill="#ffe4b8" /></svg
+          >人物网络图谱
+        </div>
+        <div class="fp-search-wrap">
+          <select id="fp-dynasty" class="dynasty-select" aria-label="按朝代筛选人物"></select>
+          <input
+            id="fp-search-input"
+            type="search"
+            aria-label="搜索历史人物，支持简繁体"
+            placeholder="搜索人物，如 李白、杜甫、白居易…"
+            autocomplete="off"
+          />
+          <ul id="fp-results" class="fp-results"></ul>
+        </div>
+        <button
+          id="fp-filter-toggle"
+          class="toolbar-btn fp-mobile-only"
+          type="button"
+          aria-controls="fp-side"
+          aria-expanded="false"
+        >
+          筛选
+        </button>
+        <button
+          id="fp-detail-toggle"
+          class="toolbar-btn fp-mobile-only"
+          type="button"
+          aria-controls="fp-detail"
+          aria-expanded="false"
+        >
+          详情
+        </button>
+        <a class="fp-back" href="/" title="返回历史地图">← 地图</a>
+        <details class="app-menu">
+          <summary aria-label="更多操作">•••</summary>
+          <div class="app-menu-body">
+            <button id="stop-service-btn" class="stop-btn" type="button">⏻ 停止服务</button>
+          </div>
+        </details>
+      </header>
 
-    <!-- 三栏主体 -->
-    <main id="fp-layout">
-      <!-- 左栏：搜索结果 + 关系类型图例 -->
-      <aside id="fp-side">
-        <section class="fp-side-block">
-          <div class="fp-side-title">关系类型</div>
-          <p class="fp-hint">勾选要在图上显示的关系大类。</p>
-          <ul id="fp-legend" class="fp-legend"></ul>
+      <!-- 三栏主体 -->
+      <main id="fp-layout">
+        <aside id="fp-side">
+          <section id="fp-stats"></section>
+          <section>
+            <div class="fp-side-title">关系筛选 <button id="fp-all">全选</button></div>
+            <ul id="fp-legend" class="fp-legend"></ul>
+          </section>
+          <section class="guide">
+            <div class="fp-side-title">操作指南</div>
+            <p>单击人物 <span>查看详情</span></p>
+            <p>双击人物 <span>展开或收起</span></p>
+            <p>拖动圆点 <span>牵引关联人物</span></p>
+            <p>拖动画布 <span>移动视图</span></p>
+            <p>滚动滚轮 <span>缩放图谱</span></p>
+          </section>
+        </aside>
+        <section id="fp-canvas-wrap">
+          <div id="fp-graph"></div>
+          <div id="fp-empty" class="fp-empty">
+            <div class="fp-empty-title">探索人物关系</div>
+            <p class="fp-hint">搜索历史人物，沿着师承、交游与亲缘展开图谱</p>
+            <div class="examples">
+              <button>李白</button><button>杜甫</button><button>苏轼</button><button>王安石</button>
+            </div>
+          </div>
+          <div id="fp-layouts">
+            <button class="fp-layout-btn is-active" data-layout="group">
+              <svg viewBox="0 0 24 24">
+                <path d="M5 6l7 7 7-8m-7 8v6" />
+                <circle cx="5" cy="6" r="2" />
+                <circle cx="19" cy="5" r="2" />
+                <circle cx="12" cy="19" r="2" /></svg
+              >关系分组
+            </button>
+            <button class="fp-layout-btn" data-layout="radial">
+              <svg viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="9" />
+                <circle cx="12" cy="12" r="4" /></svg
+              >同心圆
+            </button>
+            <button class="fp-layout-btn" data-layout="tree">
+              <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h12M4 18h8" /></svg>年代排序
+            </button>
+          </div>
+          <button id="fp-wide" aria-pressed="false">隐藏侧栏</button>
+          <div id="fp-zoom">
+            <button data-scale=".8" aria-label="缩小">−</button><output>100%</output
+            ><button data-scale="1.25" aria-label="放大">+</button>
+            <button data-scale="0" aria-label="适应画布" title="适应画布">
+              <svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5" /></svg>
+            </button>
+          </div>
         </section>
-        <section class="fp-side-block">
-          <div class="fp-side-title">说明</div>
-          <p class="fp-hint">节点表示人物，连线表示关系。点击节点看详情，双击展开或收起关系；也可使用详情中的展开按钮。拖动空白处平移，滚轮缩放。</p>
-        </section>
-      </aside>
 
-      <!-- 中栏：G6 大画布 + 布局切换 -->
-      <section id="fp-canvas-wrap">
-        <div id="fp-graph"></div>
-        <div id="fp-empty" class="fp-empty">
-          <div class="fp-empty-title">尚未选择人物</div>
-          <p class="fp-hint">在上方搜索框输入人名，或在地图页选中人物后点「打开全屏网络」。</p>
-        </div>
-        <div id="fp-layouts" class="fp-layouts">
-          <span class="fp-layouts-label">布局</span>
-          <button type="button" class="fp-layout-btn is-active" data-layout="force">力导向</button>
-          <button type="button" class="fp-layout-btn" data-layout="radial">同心圆</button>
-          <button type="button" class="fp-layout-btn" data-layout="dagre">层级树</button>
-        </div>
-      </section>
+        <!-- 右栏：节点详情侧栏 -->
+        <aside id="fp-detail">
+          <div id="fp-detail-body" class="fp-detail-body">
+            <p class="fp-hint">点击图中任一节点查看该人物详情。</p>
+          </div>
+        </aside>
+      </main>
+    </div>
 
-      <!-- 右栏：节点详情侧栏 -->
-      <aside id="fp-detail">
-        <div class="fp-side-title">人物详情</div>
-        <div id="fp-detail-body" class="fp-detail-body">
-          <p class="fp-hint">点击图中任一节点查看该人物详情。</p>
-        </div>
-      </aside>
-    </main>
-  </div>
+    <button id="fp-backdrop" class="drawer-backdrop" type="button" aria-label="关闭面板" hidden></button>
+    <div id="toast" role="status" aria-live="polite"></div>
 
-  <button id="fp-backdrop" class="drawer-backdrop" type="button" aria-label="关闭面板" hidden></button>
-  <div id="toast" role="status" aria-live="polite"></div>
-
-  <script type="module" src="/src/figuresApp.js"></script>
-</body>
+    <script type="module" src="/src/figuresApp.js"></script>
+  </body>
 </html>

@@ -29,19 +29,11 @@ test('people search matches both scripts, ranks exact names first, and reports p
 function graphHarness() {
   const instances = [];
   class Graph {
-    constructor(options) { this.nodes = structuredClone(options.data.nodes); this.edges = structuredClone(options.data.edges); instances.push(this); }
-    on() {} render() { return Promise.resolve(); } draw() { return Promise.resolve(); } fitView() { return Promise.resolve(); } zoomBy() { return Promise.resolve(); }
-    getNodeData(id) { return id == null ? this.nodes : this.nodes.find(n => n.id === id); }
-    getEdgeData() { return this.edges; }
-    addNodeData(nodes) { this.nodes.push(...nodes); } addEdgeData(edges) { this.edges.push(...edges); }
-    updateNodeData(rows) { for (const row of rows) { const n = this.nodes.find(n => n.id === row.id); if (n) n.data = { ...n.data, ...row.data }; } }
-    updateEdgeData(rows) { for (const row of rows) { const e = this.edges.find(e => e.id === row.id); if (e) e.data = { ...e.data, ...row.data }; } }
-    removeNodeData(ids) { this.nodes = this.nodes.filter(n => !ids.includes(n.id)); }
-    removeEdgeData(ids) { this.edges = this.edges.filter(e => !ids.includes(e.id)); }
-    layout() { return Promise.resolve(); } setLayout() {} setBehaviors() {}
+    constructor() { instances.push(this); }
+    update() {}
     resize(width, height) { this.size = [width, height]; } destroy() { this.destroyed = true; }
   }
-  const context = vm.createContext({ Graph, Tooltip: class {}, window: { innerWidth: 1000, innerHeight: 700 }, console, figuresApi: { relations: async id => ({ nodes: [{ id }, { id: 3, name: '新人物' }], edges: [{ from: id, to: 3, type: '友' }], total: 2, nextOffset: 1, hasMore: true }) } });
+  const context = vm.createContext({ Graph, window: { innerWidth: 1000, innerHeight: 700 }, console, figuresApi: { relations: async id => ({ nodes: [{ id }, { id: 3, name: '新人物' }], edges: [{ from: id, to: 3, type: '友' }], total: 2, nextOffset: 1, hasMore: true }) } });
   const code = readFileSync(new URL('../src/figureGraph.js', import.meta.url), 'utf8').replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '');
   vm.runInContext(code, context);
   return { context, instances };
@@ -99,4 +91,23 @@ test('people combobox ignores stale responses and supports arrows, Enter and emp
   input.value = '不存在'; const empty = search.refresh(); requests[2].resolve({ items: [], total: 0 }); await empty;
   assert(results.children[0].children[0].textContent.includes('未找到人物'));
   key('Escape'); assert.equal(results.style.display, 'none'); search.destroy();
+});
+
+test('graph slots remain separate across densities, layouts and portrait screens', async () => {
+  const { arrange } = await import('../src/networkCanvas.js');
+  for (const count of [1, 2, 14, 40, 74, 150, 318, 900]) {
+    for (const layout of ['group','radial','tree']) {
+      for (const narrow of [true,false]) {
+        const nodes = Array.from({length:count}, () => ({}));
+        arrange(nodes,layout,narrow);
+        const cells = new Set();
+        for (const {x,y} of nodes) {
+          assert(Number.isFinite(x) && Number.isFinite(y));
+          assert(Math.hypot(x,y) > 60);
+          cells.add([x,y].join(','));
+        }
+        assert.equal(cells.size,count);
+      }
+    }
+  }
 });

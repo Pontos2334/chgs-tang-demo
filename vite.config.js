@@ -1,25 +1,11 @@
 import { defineConfig } from 'vite';
-import fs from 'fs';
 import { resolve } from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 
-// 让 .geojson 可像 .json 一样被 import 为对象
-const geojsonPlugin = {
-  name: 'geojson-as-json',
-  enforce: 'pre',
-  load(id) {
-    if (id.endsWith('.geojson')) {
-      const raw = fs.readFileSync(id, 'utf-8');
-      return `export default ${JSON.stringify(JSON.parse(raw))}`;
-    }
-  },
-};
-
 export default defineConfig({
   root: '.',
-  plugins: [geojsonPlugin],
   server: {
     host: '127.0.0.1',
     port: Number(process.env.CHGS_FRONTEND_PORT || 5173),

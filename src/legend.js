@@ -5,7 +5,11 @@ import { getCurrentEra, onYearChange } from './timeline.js';
 function renderLegend() {
   const target = document.getElementById('legend-list');
   if (!target) return;
-  target.innerHTML = mapLegends.map((item) => `
+  const points = document.getElementById('chk-points').checked;
+  const regions = document.getElementById('chk-regions').checked;
+  document.getElementById('map-legend').hidden = !points && !regions;
+  document.getElementById('region-note').hidden = !regions;
+  target.innerHTML = mapLegends.filter(item => item.layer === 'points' ? points : regions).map((item) => `
     <li>
       <span class="legend-swatch ${item.className}"></span>
       <span><strong>${item.label}</strong><em>${item.note}</em></span>
@@ -25,11 +29,18 @@ function updateBasemapHint(era = getCurrentEra()) {
   }
   hint.textContent = available
     ? `当前「${era}」有历史栅格底图，可叠加查看。`
-    : `当前「${era}」尚未安装历史栅格底图，因此此项不可选；政区点、疆域/政区面仍可使用。`;
+    : `「${era}」尚未安装栅格底图`;
 }
 
 export function initLegend() {
+  for (const id of ['chk-points', 'chk-regions']) {
+    document.getElementById(id).addEventListener('change', renderLegend);
+  }
   renderLegend();
-  updateBasemapHint();
-  onYearChange(({ era }) => updateBasemapHint(era));
+  let lastEra = getCurrentEra();
+  updateBasemapHint(lastEra);
+  onYearChange(({ era }) => {
+    if (era !== lastEra) updateBasemapHint(era);
+    lastEra = era;
+  });
 }
